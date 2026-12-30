@@ -19,13 +19,14 @@ import { ManualPromise } from '@isomorphic/manualPromise';
 import { removeFolders } from '@utils/fileUtils';
 import { gracefullyCloseAll } from '@utils/processLauncher';
 
-import { configLoader, fixtures, ipc, poolBuilder, ProcessRunner, suiteUtils, testLoader } from '../common';
+import { configLoader, fixtures, ipc, poolBuilder, ProcessRunner, testLoader } from '../common';
 import * as globals from '../globals';
 import { setExpectConfig } from '../matchers/expect';
 import { debugTest, filteredStackTrace, relativeFilePath } from '../util';
 import { FixtureRunner } from './fixtureRunner';
 import { TestSkipError, TestInfoImpl, emtpyTestInfoCallbacks } from './testInfo';
 import { testInfoError } from './util';
+import { WorkerFileSuite } from './workerFileSuite';
 
 import type { TimeSlot } from './timeoutManager';
 import type { Location } from '../../types/testReporter';
@@ -38,6 +39,7 @@ export class WorkerMain extends ProcessRunner {
   private _project!: commonConfig.FullProjectInternal;
   private _poolBuilder!: poolBuilder.PoolBuilder;
   private _fixtureRunner: FixtureRunner;
+  private _fileSuite?: WorkerFileSuite;
 
   // Accumulated fatal errors that cannot be attributed to a test.
   private _fatalErrors: TestInfoError[] = [];
@@ -217,10 +219,10 @@ export class WorkerMain extends ProcessRunner {
     try {
       await this._loadIfNeeded();
       const fileSuite = await testLoader.loadTestFile(runPayload.file, this._config);
-      const suite = suiteUtils.bindFileSuiteToProject(this._project, fileSuite);
-      if (this._params.repeatEachIndex)
-        suiteUtils.applyRepeatEachIndex(this._project, suite, this._params.repeatEachIndex);
-      suiteUtils.filterTestsRemoveEmptySuites(suite, test => entries.has(test.id));
+      // A worker has one project and repeat index. Keep only the most recent file.
+      if (this._fileSuite?.source !== fileSuite)
+        this._fileSuite = new WorkerFileSuite(fileSuite, this._project, this._params.repeatEachIndex);
+      const suite = this._fileSuite.bind(entries);
       const tests = suite.allTests();
 
       // Collect test IDs that were not found in the worker

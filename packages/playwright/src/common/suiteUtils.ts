@@ -34,15 +34,18 @@ export function filterTestsRemoveEmptySuites(suite: Suite, filter: TestCaseFilte
 }
 
 export function bindFileSuiteToProject(project: FullProjectInternal, suite: Suite): Suite {
-  const relativeFile = path.relative(project.project.testDir, suite.location!.file);
-  const fileId = calculateSha1(toPosixPath(relativeFile)).slice(0, 20);
-
-  // Clone suite.
   const result = suite._deepClone();
-  result._fileId = fileId;
+  applyProject(project, result);
+  return result;
+}
+
+export function applyProject(project: FullProjectInternal, fileSuite: Suite) {
+  const relativeFile = path.relative(project.project.testDir, fileSuite.location!.file);
+  const fileId = calculateSha1(toPosixPath(relativeFile)).slice(0, 20);
+  fileSuite._fileId = fileId;
 
   // Assign test properties with project-specific values.
-  result.forEachTest((test, suite) => {
+  fileSuite.forEachTest((test, suite) => {
     suite._fileId = fileId;
     // At the point of the query, suite is not yet attached to the project, so we only get file, describe and test titles.
     const [file, ...titles] = test.titlePath();
@@ -73,8 +76,6 @@ export function bindFileSuiteToProject(project: FullProjectInternal, suite: Suit
     if (test._poolDigest)
       test._workerHash = `${project.id}-${test._poolDigest}-0`;
   });
-
-  return result;
 }
 
 export function applyRepeatEachIndex(project: FullProjectInternal, fileSuite: Suite, repeatEachIndex: number) {
