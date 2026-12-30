@@ -730,11 +730,13 @@ export class Page extends SdkObject<PageEventMap> {
       diff?(): Buffer,
     } | undefined;
 
+    let pngCache: ScreenshotPngCache | undefined;
     try {
       if (!options.expected && options.isNot)
         throw new Error('"not" matcher requires expected result');
       const format = validateScreenshotOptions(options || {});
-      using pngCache = format === 'png' && !options.isNot ? new ScreenshotPngCache(options.expected) : undefined;
+      if (format === 'png' && !options.isNot)
+        pngCache = new ScreenshotPngCache(options.expected);
       const comparator = getComparator(`image/${format}`, pngCache);
       const pollIntervals = [0, 100, 250, 500];
       if (options.expected)
@@ -833,6 +835,9 @@ export class Page extends SdkObject<PageEventMap> {
       const error = new Error('Expect failed');
       (error as any).details = details;
       throw error;
+    } finally {
+      // Early Node 20 releases do not support Symbol.dispose.
+      pngCache?.dispose();
     }
   }
 

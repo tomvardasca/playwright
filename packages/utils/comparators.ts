@@ -72,6 +72,8 @@ export class ScreenshotPngCache {
   }
 
   _get(buffer: Buffer): ImageData | undefined {
+    if (!(buffer.buffer instanceof ArrayBuffer))
+      return;
     if (this._previous?.buffer.equals(buffer))
       return this._previous.image;
     if (this._reference?.buffer.equals(buffer))
@@ -105,7 +107,7 @@ export class ScreenshotPngCache {
     return { buffer: copy, image: { width, height, data }, size };
   }
 
-  [Symbol.dispose]() {
+  dispose() {
     cachedPngBytes -= (this._previous?.size ?? 0) + (this._reference?.size ?? 0);
     this._previous = undefined;
     this._reference = undefined;
