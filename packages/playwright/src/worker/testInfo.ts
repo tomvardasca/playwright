@@ -295,14 +295,18 @@ export class TestInfoImpl implements TestInfo {
         parentStep = this._parentStep();
     }
 
-    const filteredStack = filteredStackTrace(captureRawStack());
     let boxedStack = parentStep?.boxedStack;
     let location = data.location;
-    if (!boxedStack && data.box) {
-      boxedStack = filteredStack.slice(1);
-      location = location || boxedStack[0];
+    // A new box needs the caller's stack for errors even with an explicit location.
+    const needsBox = !boxedStack && data.box;
+    if (!location || needsBox) {
+      const filteredStack = filteredStackTrace(captureRawStack());
+      if (needsBox) {
+        boxedStack = filteredStack.slice(1);
+        location = location || boxedStack[0];
+      }
+      location = location || filteredStack[0];
     }
-    location = location || filteredStack[0];
 
     const step: TestStepInternal = {
       ...data,
