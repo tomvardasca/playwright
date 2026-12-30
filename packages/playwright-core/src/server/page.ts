@@ -18,7 +18,7 @@
 import { isInvalidSelectorError, stringifySelector } from '@isomorphic/selectorParser';
 import { ManualPromise } from '@isomorphic/manualPromise';
 import { parseEvaluationResultValue } from '@isomorphic/utilityScriptSerializers';
-import { getComparator } from '@utils/comparators';
+import { compareScreenshot } from '@utils/comparators';
 import { debugLogger } from '@utils/debugLogger';
 import { LongStandingScope } from '@isomorphic/manualPromise';
 import { assert } from '@isomorphic/assert';
@@ -710,7 +710,6 @@ export class Page extends SdkObject<PageEventMap> {
       return await this.screenshotter.screenshotPage(progress, options || {});
     };
 
-    const comparator = getComparator('image/png');
     if (!options.expected && options.isNot)
       return { errorMessage: '"not" matcher requires expected result' };
     try {
@@ -727,7 +726,7 @@ export class Page extends SdkObject<PageEventMap> {
       diff?: Buffer,
     } | undefined;
     const areEqualScreenshots = (actual: Buffer | undefined, expected: Buffer | undefined, previous: Buffer | undefined) => {
-      const comparatorResult = actual && expected ? comparator(actual, expected, options) : undefined;
+      const comparatorResult = actual && expected ? compareScreenshot(actual, expected, options) : undefined;
       if (comparatorResult !== undefined && !!comparatorResult === !!options.isNot)
         return true;
       if (comparatorResult)

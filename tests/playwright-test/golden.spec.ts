@@ -653,6 +653,23 @@ test('should compare PNG images', async ({ runInlineTest }) => {
   expect(result.exitCode).toBe(0);
 });
 
+test('should reject identical corrupt PNG snapshots', async ({ runInlineTest }) => {
+  const corrupt = createWhiteImage(1, 1);
+  corrupt[corrupt.length - 1] ^= 1; // Damage the final chunk's CRC, leaving the PNG signature intact.
+  const result = await runInlineTest({
+    ...files,
+    'a.spec.js-snapshots/snapshot.png': corrupt,
+    'a.spec.js': `
+      const { test, expect } = require('./helper');
+      test('is a test', () => {
+        expect(Buffer.from('${corrupt.toString('base64')}', 'base64')).toMatchSnapshot('snapshot.png');
+      });
+    `
+  });
+  expect(result.exitCode).toBe(1);
+  expect(result.output).toContain('Crc error');
+});
+
 test('should compare different PNG images', async ({ runInlineTest }, testInfo) => {
   const result = await runInlineTest({
     ...files,

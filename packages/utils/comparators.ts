@@ -40,6 +40,18 @@ export function getComparator(mimeType: string): Comparator {
   return compareBuffersOrStrings;
 }
 
+export function compareScreenshot(actual: Buffer, expected: Buffer, options: ImageComparatorOptions = {}): ComparatorResult {
+  // Direct protocol callers can supply negative limits that reject even zero differing pixels.
+  const canMatch = (options.maxDiffPixels ?? 0) >= 0 && (options.maxDiffPixelRatio ?? 0) >= 0;
+  // The actual PNG comes from the browser. Identical toMatchSnapshot inputs can both be corrupt.
+  if (canMatch && actual.equals(expected)) {
+    validateBuffer(expected, 'image/png');
+    validateComparator(options.comparator);
+    return null;
+  }
+  return compareImages('image/png', actual, expected, options);
+}
+
 const JPEG_JS_MAX_BUFFER_SIZE_IN_MB = 5 * 1024; // ~5 GB
 
 export function compareBuffersOrStrings(actualBuffer: Buffer | string, expectedBuffer: Buffer): ComparatorResult {
@@ -68,18 +80,16 @@ function compareImages(mimeType: string, actualBuffer: Buffer | string, expected
   }
   const diff = new PNG({ width: size.width, height: size.height });
   let count;
-  if (options.comparator === 'ssim-cie94') {
+  if (validateComparator(options.comparator) === 'ssim-cie94') {
     count = compare(expected.data, actual.data, diff.data, size.width, size.height, {
       // All ΔE* formulae are originally designed to have the difference of 1.0 stand for a "just noticeable difference" (JND).
       // See https://en.wikipedia.org/wiki/Color_difference#CIELAB_%CE%94E*
       maxColorDeltaE94: 1.0,
     });
-  } else if ((options.comparator ?? 'pixelmatch') === 'pixelmatch') {
+  } else {
     count = pixelmatch(expected.data, actual.data, diff.data, size.width, size.height, {
       threshold: options.threshold ?? 0.2,
     });
-  } else {
-    throw new Error(`Configuration specifies unknown comparator "${options.comparator}"`);
   }
 
   const maxDiffPixels1 = options.maxDiffPixels;
@@ -94,6 +104,13 @@ function compareImages(mimeType: string, actualBuffer: Buffer | string, expected
   if (pixelsMismatchError || sizesMismatchError)
     return { errorMessage: sizesMismatchError + pixelsMismatchError, diff: PNG.sync.write(diff) };
   return null;
+}
+
+function validateComparator(comparator: string | undefined) {
+  comparator ??= 'pixelmatch';
+  if (comparator !== 'pixelmatch' && comparator !== 'ssim-cie94')
+    throw new Error(`Configuration specifies unknown comparator "${comparator}"`);
+  return comparator;
 }
 
 function validateBuffer(buffer: Buffer, mimeType: string): void {
