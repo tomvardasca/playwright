@@ -850,6 +850,66 @@ hook      |Worker Cleanup
 `);
 });
 
+test('should keep step locations separate from inherited boxed error stacks', async ({ runInlineTest }) => {
+  const result = await runInlineTest({
+    'reporter.ts': stepIndentReporter,
+    'playwright.config.ts': `module.exports = { reporter: [['./reporter', { printErrorLocation: true }]] };`,
+    'a.test.ts':
+    ` /*1*/ import { test } from '@playwright/test';
+      /*2*/ test('fail', async () => {
+      /*3*/   const helper = async () => {
+      /*4*/     await test.step('outer', async () => {
+      /*5*/       await test.step('inferred', async () => {});
+      /*6*/       await test.step('inner', async () => {
+      /*7*/         throw new Error('boom');
+      /*8*/       }, { box: true, location: { file: 'a.feature', line: 12, column: 3 } });
+      /*9*/     }, { box: true, location: { file: 'a.feature', line: 11, column: 3 } });
+     /*10*/   };
+     /*11*/   await helper();
+     /*12*/ });
+    `
+  }, { reporter: '' });
+
+  expect(result.exitCode).toBe(1);
+  expect(stripAnsi(result.output)).toBe(`
+hook      |Before Hooks
+test.step |outer @ a.feature:11
+test.step |↪ error: Error: boom @ a.test.ts:11
+test.step |    at a.test.ts:11:15
+test.step |  inferred @ a.test.ts:5
+test.step |  inner @ a.feature:12
+test.step |  ↪ error: Error: boom @ a.test.ts:11
+test.step |      at a.test.ts:11:15
+hook      |After Hooks
+hook      |Worker Cleanup
+          |Error: boom @ a.test.ts:11
+          |    at a.test.ts:11:15
+`);
+});
+
+test('should fall back to the step location when boxing leaves no caller', async ({ runInlineTest }) => {
+  const result = await runInlineTest({
+    'reporter.ts': stepIndentReporter,
+    'playwright.config.ts': `module.exports = { reporter: './reporter' };`,
+    'a.test.ts': `
+      import { test } from '@playwright/test';
+      test('pass', async () => {
+        await test.step('outer', async () => {
+          await test.step('inner', async () => {}, { box: true });
+        }, { box: true });
+      });
+    `
+  }, { reporter: '' });
+
+  expect(result.exitCode).toBe(0);
+  expect(result.output).toBe(`
+hook      |Before Hooks
+test.step |outer @ a.test.ts:4
+test.step |  inner @ a.test.ts:5
+hook      |After Hooks
+`);
+});
+
 test('should soft step w/ box', async ({ runInlineTest }) => {
   const result = await runInlineTest({
     'reporter.ts': stepIndentReporter,
