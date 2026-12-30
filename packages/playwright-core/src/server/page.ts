@@ -49,7 +49,7 @@ import type { Download } from './download';
 import type * as dom from './dom';
 import type * as network from './network';
 import type { Progress } from './progress';
-import type { ScreenshotOptions } from './screenshotter';
+import type { ScreenshotExpectation, ScreenshotOptions } from './screenshotter';
 import type * as types from './types';
 import type { ComparatorResult, ImageComparatorOptions } from '@utils/comparators';
 import type * as channels from './channels';
@@ -80,7 +80,7 @@ export interface PageDelegate {
   bringToFront(): Promise<void>;
 
   setBackgroundColor(color?: { r: number; g: number; b: number; a: number; }): Promise<void>;
-  takeScreenshot(progress: Progress, format: string, documentRect: types.Rect | undefined, viewportRect: types.Rect | undefined, quality: number | undefined, fitsViewport: boolean, scale: 'css' | 'device'): Promise<Buffer>;
+  takeScreenshot(progress: Progress, format: string, documentRect: types.Rect | undefined, viewportRect: types.Rect | undefined, quality: number | undefined, fitsViewport: boolean, scale: 'css' | 'device', expectation?: ScreenshotExpectation): Promise<Buffer>;
 
   adoptElementHandle<T extends Node>(handle: dom.ElementHandle<T>, to: dom.FrameExecutionContext): Promise<dom.ElementHandle<T>>;
   getContentFrame(handle: dom.ElementHandle): Promise<frames.Frame | null>;  // Only called for frame owner elements.
@@ -715,12 +715,13 @@ export class Page extends SdkObject<PageEventMap> {
 
   async expectScreenshot(progress: Progress, options: ExpectScreenshotOptions): Promise<{ actual?: Buffer }> {
     const locator = options.locator;
+    const screenshotOptions: ScreenshotOptions = { ...options, expectation: options.expected ?? 'new' };
     const rafrafScreenshot = locator ? async (progress: Progress, timeout: number) => {
-      return await locator.frame.rafrafTimeoutScreenshotElementWithProgress(progress, locator.selector, timeout, options || {});
+      return await locator.frame.rafrafTimeoutScreenshotElementWithProgress(progress, locator.selector, timeout, screenshotOptions);
     } : async (progress: Progress, timeout: number) => {
       await this.performActionPreChecks(progress);
       await this.mainFrame().rafrafTimeout(progress, timeout);
-      return await this.screenshotter.screenshotPage(progress, options || {});
+      return await this.screenshotter.screenshotPage(progress, screenshotOptions);
     };
 
     let lastMismatch: {

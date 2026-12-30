@@ -274,6 +274,50 @@ test('should fail with proper error when unsupported argument is given', async (
   expect(result.output).toContain(`Expected options.clip.width to be greater than 0`);
 });
 
+for (const optimizeForSpeed of [false, true]) {
+  const compression = optimizeForSpeed ? 'fast' : 'default';
+  const viewport = optimizeForSpeed ? { width: 800, height: 600 } : { width: 200, height: 100 };
+
+  test(`should use ${compression} PNG compression for a new ${viewport.width}x${viewport.height} screenshot`, async ({ runInlineTest }) => {
+    const result = await runInlineTest({
+      ...playwrightConfig({ snapshotPathTemplate: '{testDir}/{arg}{ext}', use: { viewport } }),
+      'a.spec.js': `
+        const { test, expect } = require('@playwright/test');
+        const fs = require('fs');
+        test('snapshot', async ({ page }) => {
+          const session = await page.context().newCDPSession(page);
+          const { data } = await session.send('Page.captureScreenshot', { optimizeForSpeed: ${optimizeForSpeed} });
+          await expect(page).toHaveScreenshot('snapshot.png');
+          expect(fs.readFileSync('snapshot.png').equals(Buffer.from(data, 'base64'))).toBe(true);
+        });
+      `,
+    }, { 'update-snapshots': 'missing' });
+    expect(result.exitCode).toBe(0);
+  });
+
+  test(`should keep ${compression} PNG compression when comparing a locator screenshot`, async ({ runInlineTest }, testInfo) => {
+    const result = await runInlineTest({
+      ...playwrightConfig({ snapshotPathTemplate: '{testDir}/{arg}{ext}' }),
+      'a.spec.js': `
+        const { test, expect } = require('@playwright/test');
+        const fs = require('fs');
+        test('snapshot', async ({ page }) => {
+          const session = await page.context().newCDPSession(page);
+          const capture = async () => Buffer.from((await session.send('Page.captureScreenshot', { optimizeForSpeed: ${optimizeForSpeed} })).data, 'base64');
+          fs.writeFileSync('snapshot.png', ${optimizeForSpeed} ? await capture() : await page.screenshot());
+          await page.setContent('<style>body { margin: 0; height: 100vh; background: blue; }</style>');
+          fs.writeFileSync('blue.png', await capture());
+          await expect(page.locator('body')).toHaveScreenshot('snapshot.png');
+        });
+      `,
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain(`${IMG_WIDTH * IMG_HEIGHT} pixels`);
+    const actual = fs.readFileSync(testInfo.outputPath('test-results', 'a-snapshot', 'snapshot-actual.png'));
+    expect(actual.equals(fs.readFileSync(testInfo.outputPath('blue.png')))).toBe(true);
+  });
+}
+
 test('should have scale:css by default', async ({ runInlineTest }, testInfo) => {
   const result = await runInlineTest({
     ...playwrightConfig({

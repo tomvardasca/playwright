@@ -32,6 +32,7 @@ import { createHandle, CRExecutionContext } from './crExecutionContext';
 import { RawKeyboardImpl, RawMouseImpl, RawTouchscreenImpl } from './crInput';
 import { CRNetworkManager } from './crNetworkManager';
 import { CRPDF } from './crPdf';
+import { shouldUseFastPNG } from './crScreenshot';
 import { CRVideoRecorder } from './crVideoRecorder';
 import { exceptionToError, releaseObject, stackTraceToLocation } from './crProtocolHelper';
 import { platformToFontFamilies } from './defaultFontFamilies';
@@ -45,6 +46,7 @@ import type { Protocol } from './protocol';
 import type { RegisteredListener } from '@utils/eventsHelper';
 import type { InitScript, PageDelegate } from '../page';
 import type { Progress } from '../progress';
+import type { ScreenshotExpectation } from '../screenshotter';
 import type * as types from '../types';
 import type * as channels from '../channels';
 
@@ -298,7 +300,7 @@ export class CRPage implements PageDelegate {
     await this._mainFrameSession._client.send('Emulation.setDefaultBackgroundColorOverride', { color });
   }
 
-  async takeScreenshot(progress: Progress, format: 'png' | 'jpeg' | 'webp', documentRect: types.Rect | undefined, viewportRect: types.Rect | undefined, quality: number | undefined, fitsViewport: boolean, scale: 'css' | 'device'): Promise<Buffer> {
+  async takeScreenshot(progress: Progress, format: 'png' | 'jpeg' | 'webp', documentRect: types.Rect | undefined, viewportRect: types.Rect | undefined, quality: number | undefined, fitsViewport: boolean, scale: 'css' | 'device', expectation?: ScreenshotExpectation): Promise<Buffer> {
     const { visualViewport, contentSize, cssContentSize } = await progress.race(this._mainFrameSession._client.send('Page.getLayoutMetrics'));
     if (!documentRect) {
       // Round the size in image pixels, before the page scale adds a fraction to it.
@@ -323,7 +325,10 @@ export class CRPage implements PageDelegate {
       const deviceScaleFactor =  this._mainFrameSession._metricsOverride?.deviceScaleFactor || contentSize.width / cssContentSize.width || 1;
       clip.scale /= deviceScaleFactor;
     }
-    const result = await progress.race(this._mainFrameSession._client.send('Page.captureScreenshot', { format, quality, clip, captureBeyondViewport: !fitsViewport }));
+    const params: Protocol.Page.captureScreenshotParameters = { format, quality, clip, captureBeyondViewport: !fitsViewport };
+    if (format === 'png' && expectation && shouldUseFastPNG(this._browserContext._browser, viewportRect ?? documentRect, expectation))
+      params.optimizeForSpeed = true;
+    const result = await progress.race(this._mainFrameSession._client.send('Page.captureScreenshot', params));
     if (!fitsViewport && this._browserContext._options.hasTouch) {
       // Capturing beyond viewport resets touch emulation in Chromium, so we re-apply it.
       // See https://issues.chromium.org/issues/558509412 and https://github.com/microsoft/playwright/issues/42607.

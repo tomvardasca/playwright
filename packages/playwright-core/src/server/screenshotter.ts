@@ -34,6 +34,8 @@ declare global {
   }
 }
 
+export type ScreenshotExpectation = Buffer | 'new';
+
 export type ScreenshotOptions = {
   type?: 'png' | 'jpeg' | 'webp';
   quality?: number;
@@ -46,6 +48,7 @@ export type ScreenshotOptions = {
   scale?: 'css' | 'device';
   caret?: 'hide' | 'initial';
   style?: string;
+  expectation?: ScreenshotExpectation;
 };
 
 function inPagePrepareForScreenshots(screenshotStyle: string, hideCaret: boolean, disableAnimations: boolean, syncAnimations: boolean) {
@@ -312,7 +315,7 @@ export class Screenshotter {
 
     try {
       const quality = format === 'jpeg' ? options.quality ?? 80 : format === 'webp' ? options.quality ?? 100 : undefined;
-      const buffer = await this._page.delegate.takeScreenshot(progress, format, documentRect, viewportRect, quality, fitsViewport, options.scale || 'device');
+      const buffer = await this._page.delegate.takeScreenshot(progress, format, documentRect, viewportRect, quality, fitsViewport, options.scale || 'device', options.expectation);
       await progress.race(cleanupHighlight());
       if (shouldSetDefaultBackground)
         await progress.race(this._page.delegate.setBackgroundColor());
