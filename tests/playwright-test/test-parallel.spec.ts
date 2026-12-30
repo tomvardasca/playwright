@@ -148,6 +148,46 @@ test('config.fullyParallel should work', async ({ runInlineTest }) => {
   expect(result.output).toContain('%% worker=2');
 });
 
+test('should only clone the selected test for each parallel group', async ({ runInlineTest }) => {
+  const result = await runInlineTest({
+    'a.test.ts': `
+      import { test } from '@playwright/test';
+      import { test as model } from 'playwright/lib/common';
+
+      const cloned = [];
+      const clone = model.TestCase.prototype._clone;
+      model.TestCase.prototype._clone = function() {
+        cloned.push(this.title);
+        return clone.call(this);
+      };
+      for (const title of ['first', 'excluded', 'last'])
+        test(title, () => console.log('%%' + cloned.splice(0).join(',')));
+    `,
+  }, { 'workers': 1, 'fully-parallel': true, 'grep': 'first|last' });
+  expect(result.exitCode).toBe(0);
+  expect(result.outputLines).toEqual(['first', 'last']);
+});
+
+test('should preserve nested fixture overrides in repeated parallel groups', async ({ runInlineTest }) => {
+  const result = await runInlineTest({
+    'a.test.ts': `
+      import { test as base } from '@playwright/test';
+      const test = base.extend({ value: 'default' });
+      test.describe('outer', () => {
+        test.beforeEach(({ value }, info) => console.log('%%' + info.repeatEachIndex + ':' + value));
+        for (const value of ['one', 'two']) {
+          test.describe(value, () => {
+            test.use({ value });
+            test('inner', () => {});
+          });
+        }
+      });
+    `,
+  }, { 'workers': 1, 'fully-parallel': true, 'repeat-each': 2 });
+  expect(result.exitCode).toBe(0);
+  expect(result.outputLines).toEqual(['0:one', '0:two', '1:one', '1:two']);
+});
+
 test('project.fullyParallel should work', async ({ runInlineTest }) => {
   const result = await runInlineTest({
     'playwright.config.ts': `

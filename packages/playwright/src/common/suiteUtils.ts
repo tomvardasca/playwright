@@ -35,22 +35,38 @@ export function filterTestsRemoveEmptySuites(suite: Suite, filter: TestCaseFilte
   return !!suite._entries.length;
 }
 
-export function bindFileSuiteToProject(project: FullProjectInternal, suite: Suite): Suite {
-  const relativeFile = path.relative(project.project.testDir, suite.location!.file);
-  const fileId = calculateSha1(toPosixPath(relativeFile)).slice(0, 20);
+// A worker runs a single project and repeatEach index. Index the original declarations
+// so that single-test groups can clone just the test and its ancestors.
+export class WorkerTestIndex {
+  private _testsByFile = new WeakMap<Suite, Map<string, TestCase | undefined>>();
 
-  // Clone suite.
-  const result = suite._deepClone();
+  constructor(private _project: FullProjectInternal, private _repeatEachIndex: number) {}
+
+  get(fileSuite: Suite, testId: string): TestCase | undefined {
+    let tests = this._testsByFile.get(fileSuite);
+    if (!tests) {
+      tests = new Map();
+      const fileId = calculateFileId(this._project, fileSuite);
+      for (const test of fileSuite.allTests()) {
+        const id = calculateTestId(this._project, fileId, test, this._repeatEachIndex);
+        // Fall back to the full suite if worker declarations have duplicate ids.
+        tests.set(id, tests.has(id) ? undefined : test);
+      }
+      this._testsByFile.set(fileSuite, tests);
+    }
+    return tests.get(testId);
+  }
+}
+
+export function bindFileSuiteToProject(project: FullProjectInternal, suite: Suite, onlyTest?: TestCase): Suite {
+  const fileId = calculateFileId(project, suite);
+  const result = onlyTest ? cloneTestWithParents(onlyTest) : suite._deepClone();
   result._fileId = fileId;
 
   // Assign test properties with project-specific values.
   result.forEachTest((test, suite) => {
     suite._fileId = fileId;
-    // At the point of the query, suite is not yet attached to the project, so we only get file, describe and test titles.
-    const [file, ...titles] = test.titlePath();
-    const testIdExpression = `[project=${project.id}]${toPosixPath(file)}\x1e${titles.join('\x1e')}`;
-    const testId = fileId + '-' + calculateSha1(testIdExpression).slice(0, 20);
-    test.id = testId;
+    test.id = calculateTestId(project, fileId, test, 0);
     test._projectId = project.id;
 
     // Inherit properties from parent suites.
@@ -88,10 +104,7 @@ export function applyRepeatEachIndex(project: FullProjectInternal, fileSuite: Su
   // Assign test properties with project-specific values.
   fileSuite.forEachTest((test, suite) => {
     if (repeatEachIndex) {
-      const [file, ...titles] = test.titlePath();
-      const testIdExpression = `[project=${project.id}]${toPosixPath(file)}\x1e${titles.join('\x1e')} (repeat:${repeatEachIndex})`;
-      const testId = suite._fileId + '-' + calculateSha1(testIdExpression).slice(0, 20);
-      test.id = testId;
+      test.id = calculateTestId(project, suite._fileId!, test, repeatEachIndex);
       test.repeatEachIndex = repeatEachIndex;
 
       if (test._poolDigest)
@@ -138,4 +151,28 @@ export function createFiltersFromArguments(args: string[]): { fileFilter: Matche
     return locationMatcher(test.location.file, test.location.line, test.location.column);
   };
   return { fileFilter, testFilter };
+}
+
+function calculateFileId(project: FullProjectInternal, suite: Suite) {
+  const relativeFile = path.relative(project.project.testDir, suite.location!.file);
+  return calculateSha1(toPosixPath(relativeFile)).slice(0, 20);
+}
+
+function calculateTestId(project: FullProjectInternal, fileId: string, test: TestCase, repeatEachIndex: number) {
+  // The file suite is not yet attached to the project, so we only get file, describe and test titles.
+  const [file, ...titles] = test.titlePath();
+  const suffix = repeatEachIndex ? ` (repeat:${repeatEachIndex})` : '';
+  const testIdExpression = `[project=${project.id}]${toPosixPath(file)}\x1e${titles.join('\x1e')}${suffix}`;
+  return fileId + '-' + calculateSha1(testIdExpression).slice(0, 20);
+}
+
+function cloneTestWithParents(test: TestCase): Suite {
+  let suite = test.parent._clone();
+  suite._addTest(test._clone());
+  for (let parent = test.parent.parent; parent; parent = parent.parent) {
+    const clone = parent._clone();
+    clone._addSuite(suite);
+    suite = clone;
+  }
+  return suite;
 }
