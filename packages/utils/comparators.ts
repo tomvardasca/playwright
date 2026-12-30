@@ -31,9 +31,9 @@ export type ImageComparatorOptions = { threshold?: number, maxDiffPixels?: numbe
 export type ComparatorResult = { diff?(): Buffer; errorMessage: string; } | null;
 export type Comparator = (actualBuffer: Buffer | string, expectedBuffer: Buffer, options?: any) => ComparatorResult;
 
-export function getComparator(mimeType: string): Comparator {
+export function getComparator(mimeType: string, pngCache?: ScreenshotPngCache): Comparator {
   if (mimeType === 'image/png')
-    return compareImages.bind(null, 'image/png');
+    return (actual, expected, options) => compareImages(mimeType, actual, expected, options, pngCache);
   if (mimeType === 'image/jpeg')
     return compareImages.bind(null, 'image/jpeg');
   if (mimeType === 'image/webp')
@@ -55,7 +55,64 @@ export function compareBuffersOrStrings(actualBuffer: Buffer | string, expectedB
   return null;
 }
 
-function compareImages(mimeType: string, actualBuffer: Buffer | string, expectedBuffer: Buffer, options: ImageComparatorOptions = {}): ComparatorResult {
+type CachedPng = { buffer: Buffer, image: ImageData, size: number };
+
+// During stabilization the next comparison can reuse the previous screenshot
+// and the final one can reuse the reference. Only the byte budget is shared.
+const maxCachedPngBytes = 32 * 1024 * 1024;
+let cachedPngBytes = 0;
+
+export class ScreenshotPngCache {
+  private readonly _referenceBuffer?: Buffer;
+  private _reference?: CachedPng;
+  private _previous?: CachedPng;
+
+  constructor(reference?: Buffer) {
+    this._referenceBuffer = reference;
+  }
+
+  _get(buffer: Buffer): ImageData | undefined {
+    if (this._previous?.buffer.equals(buffer))
+      return this._previous.image;
+    if (this._reference?.buffer.equals(buffer))
+      return this._reference.image;
+  }
+
+  _remember(actualBuffer: Buffer, actual: ImageData, expectedBuffer: Buffer, expected: ImageData) {
+    if (expectedBuffer === this._referenceBuffer) {
+      // We are comparing against the reference again, so this is the last comparison.
+      if (this._reference)
+        return;
+      this._reference = this._retain(expectedBuffer, expected);
+    }
+    cachedPngBytes -= this._previous?.size ?? 0;
+    this._previous = undefined;
+    if (actual !== this._reference?.image)
+      this._previous = this._retain(actualBuffer, actual);
+  }
+
+  private _retain(buffer: Buffer, { width, height, data }: ImageData): CachedPng | undefined {
+    const size = buffer.length + data.buffer.byteLength;
+    if (size > maxCachedPngBytes / 2 || cachedPngBytes + size > maxCachedPngBytes)
+      return;
+    // Shared memory can change even during synchronous decoding.
+    if (!(buffer.buffer instanceof ArrayBuffer))
+      return;
+    // Keep a private copy to detect mutations between captures. Avoid pinning a buffer pool.
+    const copy = Buffer.allocUnsafeSlow(buffer.length);
+    buffer.copy(copy);
+    cachedPngBytes += size;
+    return { buffer: copy, image: { width, height, data }, size };
+  }
+
+  [Symbol.dispose]() {
+    cachedPngBytes -= (this._previous?.size ?? 0) + (this._reference?.size ?? 0);
+    this._previous = undefined;
+    this._reference = undefined;
+  }
+}
+
+function compareImages(mimeType: string, actualBuffer: Buffer | string, expectedBuffer: Buffer, options: ImageComparatorOptions = {}, pngCache?: ScreenshotPngCache): ComparatorResult {
   if (!actualBuffer || !(actualBuffer instanceof Buffer))
     return { errorMessage: 'Actual result should be a Buffer.' };
   validateBuffer(expectedBuffer, mimeType);
@@ -67,13 +124,20 @@ function compareImages(mimeType: string, actualBuffer: Buffer | string, expected
 
   const decode = (buffer: Buffer): ImageData => {
     if (mimeType === 'image/png')
-      return PNG.sync.read(buffer);
+      return pngCache?._get(buffer) ?? PNG.sync.read(buffer);
     if (mimeType === 'image/webp')
       return decodeWebp(buffer);
     return jpegjs.decode(buffer, { maxMemoryUsageInMB: JPEG_JS_MAX_BUFFER_SIZE_IN_MB });
   };
-  let actual: ImageData = decode(actualBuffer);
-  let expected: ImageData = decode(expectedBuffer);
+  const actual = decode(actualBuffer);
+  const expected = decode(expectedBuffer);
+  const result = compareImageData(actual, expected, options, comparator);
+  if (result)
+    pngCache?._remember(actualBuffer, actual, expectedBuffer, expected);
+  return result;
+}
+
+function compareImageData(actual: ImageData, expected: ImageData, options: ImageComparatorOptions, comparator: string): ComparatorResult {
   if (actual.width === expected.width && actual.height === expected.height && actual.data.equals(expected.data))
     return null;
   const size = { width: Math.max(expected.width, actual.width), height: Math.max(expected.height, actual.height) };

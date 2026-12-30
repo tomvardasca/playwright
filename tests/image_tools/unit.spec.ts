@@ -48,6 +48,43 @@ test('image comparator should skip decoding identical buffers', {
   }
 });
 
+test('screenshot comparisons should reuse the unpadded previous image and reference', {
+  annotation: { type: 'issue', description: 'https://github.com/microsoft/playwright/issues/44366' },
+}, () => {
+  const reference = PNG.sync.write(randomPNG(10, 10, 239));
+  const first = PNG.sync.write(randomPNG(8, 12, 261));
+  const last = PNG.sync.write(randomPNG(10, 10, 317));
+  const expectedDiff = utils.getComparator('image/png')(last, reference)!.diff!();
+  using cache = new utils.ScreenshotPngCache(reference);
+  const compare = utils.getComparator('image/png', cache);
+  const read = mock.method(PNG.sync, 'read');
+  try {
+    expect(compare(first, reference)).not.toBeNull();
+    expect(compare(last, first)!.errorMessage).toContain('Expected an image 8px by 12px');
+    expect(compare(Buffer.from(last), last)).toBeNull();
+    expect(compare(Buffer.from(last), reference)!.diff!()).toEqual(expectedDiff);
+    expect(read.mock.callCount()).toBe(3);
+  } finally {
+    read.mock.restore();
+  }
+});
+
+for (const role of ['previous', 'reference']) {
+  test(`screenshot comparisons should re-decode a modified ${role} buffer`, {
+    annotation: { type: 'issue', description: 'https://github.com/microsoft/playwright/issues/44366' },
+  }, () => {
+    const reference = PNG.sync.write(randomPNG(10, 10, 239));
+    const first = PNG.sync.write(randomPNG(10, 10, 261));
+    const next = PNG.sync.write(randomPNG(10, 10, 317));
+    using cache = new utils.ScreenshotPngCache(reference);
+    const compare = utils.getComparator('image/png', cache);
+    expect(compare(first, reference)).not.toBeNull();
+    const modified = role === 'previous' ? first : reference;
+    modified[modified.length - 1] ^= 1;
+    expect(() => compare(next, modified)).toThrow(/crc/i);
+  });
+}
+
 test('image comparator should encode the diff only once on demand', {
   annotation: { type: 'issue', description: 'https://github.com/microsoft/playwright/issues/44366' },
 }, () => {

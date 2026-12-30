@@ -19,7 +19,7 @@ import { isInvalidSelectorError } from '@isomorphic/selectorParser';
 import { ManualPromise } from '@isomorphic/manualPromise';
 import { nodeBase64 } from '@isomorphic/typedArrays';
 import { kBindingsControllerProperty, parseEvaluationResultValue } from '@isomorphic/utilityScriptSerializers';
-import { getComparator } from '@utils/comparators';
+import { getComparator, ScreenshotPngCache } from '@utils/comparators';
 import { debugLogger } from '@utils/debugLogger';
 import { LongStandingScope } from '@isomorphic/manualPromise';
 import { assert } from '@isomorphic/assert';
@@ -734,7 +734,8 @@ export class Page extends SdkObject<PageEventMap> {
       if (!options.expected && options.isNot)
         throw new Error('"not" matcher requires expected result');
       const format = validateScreenshotOptions(options || {});
-      const comparator = getComparator(`image/${format}`);
+      using pngCache = format === 'png' && !options.isNot ? new ScreenshotPngCache(options.expected) : undefined;
+      const comparator = getComparator(`image/${format}`, pngCache);
       const pollIntervals = [0, 100, 250, 500];
       if (options.expected)
         progress.log(`  verifying given screenshot expectation`);
