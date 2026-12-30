@@ -39,22 +39,53 @@ export function filterTestsRemoveEmptySuites(suite: Suite, filter: TestCaseFilte
 // so that single-test groups can clone just the test and its ancestors.
 export class WorkerTestIndex {
   private _testsByFile = new WeakMap<Suite, Map<string, TestCase | undefined>>();
+  private _positions = new WeakMap<Suite | TestCase, number>();
 
   constructor(private _project: FullProjectInternal, private _repeatEachIndex: number) {}
 
   get(fileSuite: Suite, testId: string): TestCase | undefined {
+    const fileId = calculateFileId(this._project, fileSuite);
     let tests = this._testsByFile.get(fileSuite);
     if (!tests) {
-      tests = new Map();
-      const fileId = calculateFileId(this._project, fileSuite);
-      for (const test of fileSuite.allTests()) {
-        const id = calculateTestId(this._project, fileId, test, this._repeatEachIndex);
-        // Fall back to the full suite if worker declarations have duplicate ids.
-        tests.set(id, tests.has(id) ? undefined : test);
-      }
+      tests = this._index(fileSuite, fileId);
       this._testsByFile.set(fileSuite, tests);
     }
-    return tests.get(testId);
+    const test = tests.get(testId);
+    if (!test)
+      return;
+
+    // _detach leaves parent links intact. A stale selection must use the current full suite.
+    for (let child: TestCase | Suite = test; child !== fileSuite;) {
+      const parent: Suite | undefined = child.parent;
+      if (!parent || parent._entries[this._positions.get(child)!] !== child)
+        return;
+      child = parent;
+    }
+    if (calculateTestId(this._project, fileId, test, this._repeatEachIndex) === testId)
+      return test;
+  }
+
+  private _index(fileSuite: Suite, fileId: string) {
+    const tests = new Map<string, TestCase | undefined>();
+    const visit = (suite: Suite): boolean => {
+      // Cloning a sibling with conditional retries can invoke user-defined RegExp accessors.
+      if (suite !== fileSuite && suite._retries?.some(entry => entry.condition))
+        return false;
+      for (const [index, entry] of suite._entries.entries()) {
+        this._positions.set(entry, index);
+        if (entry.type === 'test') {
+          const id = calculateTestId(this._project, fileId, entry, this._repeatEachIndex);
+          // Fall back to the full suite if worker declarations have duplicate ids.
+          tests.set(id, tests.has(id) ? undefined : entry);
+        } else if (!visit(entry)) {
+          return false;
+        }
+      }
+      return true;
+    };
+    if (!visit(fileSuite))
+      tests.clear();
+    return tests;
   }
 }
 

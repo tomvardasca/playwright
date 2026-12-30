@@ -168,6 +168,60 @@ test('should only clone the selected test for each parallel group', async ({ run
   expect(result.outputLines).toEqual(['first', 'last']);
 });
 
+test('should discover a detached test before running its parallel group', async ({ runInlineTest }) => {
+  const result = await runInlineTest({
+    'a.test.ts': `
+      import { test } from '@playwright/test';
+      import { testLoader } from 'playwright/lib/common';
+      test('first', async () => {
+        const file = await testLoader.loadTestFile(__filename);
+        file._detach(file.suites[0]);
+      });
+      test.describe('later', () => test('second', () => console.log('%%detached')));
+    `,
+  }, { 'workers': 1, 'fully-parallel': true });
+  expect(result.exitCode).toBe(1);
+  expect(result.output).toContain('Test not found in the worker process');
+  expect(result.outputLines).toEqual([]);
+});
+
+test('should find a renamed test in a later parallel group', async ({ runInlineTest }) => {
+  const result = await runInlineTest({
+    'a.test.ts': `
+      import { test } from '@playwright/test';
+      import { testLoader } from 'playwright/lib/common';
+      test('first', async () => {
+        const file = await testLoader.loadTestFile(__filename);
+        const [, a, b] = file.tests;
+        [a.title, b.title] = [b.title, a.title];
+      });
+      test('second', () => console.log('%%second'));
+      test('third', () => console.log('%%third'));
+    `,
+  }, { 'workers': 1, 'fully-parallel': true });
+  expect(result.exitCode).toBe(0);
+  expect(result.outputLines).toEqual(['third', 'second']);
+});
+
+test('should preserve retry condition errors from excluded parallel groups', async ({ runInlineTest }) => {
+  const result = await runInlineTest({
+    'a.test.ts': `
+      import { test } from '@playwright/test';
+      test('included', () => console.log('%%included'));
+      test.describe('excluded', () => {
+        const condition = /error/;
+        if (process.env.TEST_WORKER_INDEX)
+          Object.defineProperty(condition, 'source', { get() { throw new Error('Cannot serialize retry condition'); } });
+        test.describe.configure({ retries: [{ count: 1, condition }] });
+        test('second', () => {});
+      });
+    `,
+  }, { 'workers': 1, 'fully-parallel': true, 'grep': 'included' });
+  expect(result.exitCode).toBe(1);
+  expect(result.output).toContain('Error: Cannot serialize retry condition');
+  expect(result.outputLines).toEqual([]);
+});
+
 test('should preserve nested fixture overrides in repeated parallel groups', async ({ runInlineTest }) => {
   const result = await runInlineTest({
     'a.test.ts': `
