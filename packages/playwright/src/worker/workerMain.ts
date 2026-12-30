@@ -37,6 +37,7 @@ export class WorkerMain extends ProcessRunner {
   private _params: ipc.WorkerInitParams;
   private _config!: FullConfigInternal;
   private _project!: commonConfig.FullProjectInternal;
+  private _testIndex!: suiteUtils.WorkerTestIndex;
   private _poolBuilder!: poolBuilder.PoolBuilder;
   private _fixtureRunner: FixtureRunner;
 
@@ -206,6 +207,7 @@ export class WorkerMain extends ProcessRunner {
       throw new Error(`Project "${this._params.projectId}" not found in the worker process. Make sure project name does not change.`);
     this._config = config;
     this._project = project;
+    this._testIndex = new suiteUtils.WorkerTestIndex(project, this._params.repeatEachIndex);
     this._poolBuilder = poolBuilder.PoolBuilder.createForWorker(this._project);
     this._fixtureRunner.workerFixtureTimeout = this._project.project.timeout;
   }
@@ -217,7 +219,8 @@ export class WorkerMain extends ProcessRunner {
     try {
       await this._loadIfNeeded();
       const fileSuite = await testLoader.loadTestFile(runPayload.file, this._config);
-      const suite = suiteUtils.bindFileSuiteToProject(this._project, fileSuite);
+      const onlyTest = runPayload.entries.length === 1 ? this._testIndex.get(fileSuite, runPayload.entries[0].testId) : undefined;
+      const suite = suiteUtils.bindFileSuiteToProject(this._project, fileSuite, onlyTest);
       if (this._params.repeatEachIndex)
         suiteUtils.applyRepeatEachIndex(this._project, suite, this._params.repeatEachIndex);
       suiteUtils.filterTestsRemoveEmptySuites(suite, test => entries.has(test.id));
