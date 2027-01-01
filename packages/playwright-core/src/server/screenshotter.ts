@@ -16,6 +16,7 @@
  */
 
 import { assert } from '@isomorphic/assert';
+import { parseSelector } from '@isomorphic/selectorParser';
 import { helper } from './helper';
 
 import type * as dom from './dom';
@@ -279,11 +280,7 @@ export class Screenshotter {
     const cleanup = () => this._page.highlightController.hideHighlights();
     try {
       await progress.race(this._page.highlightController.hideHighlights());
-      await progress.race(Promise.all((options.mask || []).map(async ({ frame, selector }) => {
-        await frame.selectors.callOnSelector({ selector, strict: false }, ({ injected, elements }, color) => {
-          injected.addMaskedElements(elements, color);
-        }, options.maskColor || '#F0F');
-      })));
+      await progress.race(applyMasks(options.mask, options.maskColor || '#F0F'));
       return cleanup;
     } catch (error) {
       cleanup().catch(() => {});
@@ -332,6 +329,43 @@ class TaskQueue {
     this._chain = result.catch(() => {});
     return result;
   }
+}
+
+async function applyMasks(masks: NonNullable<ScreenshotOptions['mask']>, color: string) {
+  const frame = masks[0].frame;
+  // Resolve simple masks in one browser call and avoid rebuilding the overlay for every locator.
+  // Frame traversal and custom selector engines need the normal selector resolution.
+  if (masks.length > 1 && masks.every(mask => mask.frame === frame)) {
+    const selectors = masks.map(mask => parseSelector(mask.selector));
+    if (selectors.every(selector => selector.parts.every(part => ['css', 'nth', 'id', 'internal:testid'].includes(part.name)))) {
+      const context = await frame.utilityContext();
+      const injected = await context.injectedScript();
+      await injected.evaluate((injected, { selectors, color }) => {
+        const elements: Element[] = [];
+        let installed = false;
+        for (const selector of selectors) {
+          const matches = injected.querySelectorAll(selector, document);
+          // Installing the overlay changes the DOM seen by later selectors, e.g. body:last-child.
+          if (!installed && matches.length) {
+            injected.addMaskedElements(matches, color);
+            installed = true;
+          } else {
+            for (const match of matches)
+              elements.push(match);
+          }
+        }
+        if (elements.length)
+          injected.addMaskedElements(elements, color);
+      }, { selectors, color });
+      return;
+    }
+  }
+
+  await Promise.all(masks.map(async ({ frame, selector }) => {
+    await frame.selectors.callOnSelector({ selector, strict: false }, ({ injected, elements }, color) => {
+      injected.addMaskedElements(elements, color);
+    }, color);
+  }));
 }
 
 function trimClipToSize(clip: types.Rect, size: types.Size): types.Rect {

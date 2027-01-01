@@ -1691,6 +1691,26 @@ test('should support maskColor option', async ({ runInlineTest }) => {
   expect(result.exitCode).toBe(0);
 });
 
+test('should install the first matching mask before resolving later locators', async ({ runInlineTest }) => {
+  const result = await runInlineTest({
+    ...playwrightConfig({
+      snapshotPathTemplate: '__screenshots__/{testFilePath}/{arg}{ext}',
+    }),
+    '__screenshots__/a.spec.js/snapshot.png': createImage(IMG_WIDTH, IMG_HEIGHT, 0, 255, 0),
+    'a.spec.js': `
+      const { test, expect } = require('@playwright/test');
+      test('png', async ({ page }) => {
+        await page.setContent('<style> html,body { padding: 0; margin: 0; } div { height: 50vh; }</style><div data-testid="first"></div><div></div>');
+        await expect(page).toHaveScreenshot('snapshot.png', {
+          mask: [page.locator('.missing'), page.getByTestId('first'), page.locator('body:not(:last-child) div').last()],
+          maskColor: '#00FF00',
+        });
+      });
+    `,
+  });
+  expect(result.exitCode).toBe(0);
+});
+
 test('should support stylePath option', async ({ runInlineTest }) => {
   const result = await runInlineTest({
     ...playwrightConfig({
