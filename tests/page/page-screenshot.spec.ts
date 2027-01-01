@@ -63,6 +63,19 @@ it.describe('page screenshot', () => {
     }
   });
 
+  it('SS-100 should leave hidden form fields untouched when hiding the caret', {
+    annotation: { type: 'issue', description: 'https://github.com/tomvardasca/playwright/pull/23' },
+  }, async ({ page }) => {
+    await page.setContent(`
+      <style>input[style] + div { background: red; }</style>
+      <input type="HiDdEn">
+      <div>Invoice</div>
+    `);
+    const reference = await page.screenshot({ caret: 'initial' });
+    expect(await page.screenshot()).toEqual(reference);
+    expect(await page.locator('input').getAttribute('style')).toBeNull();
+  });
+
   it('SS-003 should capture blinking caret if explicitly asked for', async ({ page, server, browserName }) => {
     it.skip(browserName === 'firefox', 'browser-level screenshot API in firefox does not capture caret');
 
