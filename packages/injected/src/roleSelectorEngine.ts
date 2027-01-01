@@ -164,7 +164,7 @@ function queryRole(scope: SelectorRoot, options: RoleEngineOptions, internal: bo
     }
     if (options.name !== undefined) {
       // Always normalize whitespace in the accessible name.
-      const accessibleName = normalizeWhiteSpace(getElementAccessibleNameText(element, !!options.includeHidden));
+      const accessibleName = normalizeWhiteSpace(getElementAccessibleNameText(element, !!options.includeHidden, scope.nodeType === 9 /* Node.DOCUMENT_NODE */));
       if (typeof options.name === 'string')
         options.name = normalizeWhiteSpace(options.name);
       // internal:role assumes that [name="foo"i] also means substring.

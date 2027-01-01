@@ -4795,6 +4795,8 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `SE-167` | `library/selectors-register.spec.ts` | should throw a nice error if the selector returns a bad value |
 | `SE-168` | `page/selectors-get-by.spec.ts` | getByLabel should follow changes to label associations across queries |
 | `SE-169` | `page/selectors-get-by.spec.ts` | getByLabel should preserve control order and separate shadow labels |
+| `SE-170` | `page/selectors-role.spec.ts` | should recompute role names after native labels move |
+| `SE-171` | `page/selectors-role.spec.ts` | should respect label order and ARIA precedence in role names |
 
 ### SF — Serialized filesystem
 

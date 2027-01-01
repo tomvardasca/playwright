@@ -65,6 +65,14 @@ export function enclosingShadowRootOrDocument(element: Element): Document | Shad
     return node as Document | ShadowRoot;
 }
 
+export function getNativeLabels(element: Element, documentQuery = false): NodeListOf<HTMLLabelElement> | HTMLLabelElement[] {
+  // A named role query can read thousands of live labels lists. In Chromium each one
+  // can scan the whole document. Reuse the label index only for full HTML documents.
+  if (documentQuery && globalOptions.browserNameForWorkarounds === 'chromium' && element.ownerDocument.contentType === 'text/html')
+    return getAssociatedLabels(element, true);
+  return (element as HTMLInputElement).labels || [];
+}
+
 export function getAssociatedLabels(element: Element, indexDocumentLabels = false): HTMLLabelElement[] {
   // https://html.spec.whatwg.org/multipage/forms.html#category-label
   const isNonHiddenInput = element.nodeName === 'INPUT' && (element as HTMLInputElement).type !== 'hidden';
