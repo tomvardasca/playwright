@@ -295,7 +295,9 @@ export class TestInfoImpl implements TestInfo {
         parentStep = this._parentStep();
     }
 
-    const filteredStack = filteredStackTrace(captureRawStack());
+    // Fixture steps without a location belong to builtin fixtures. The runner adds them outside of user code,
+    // so their stack has no user frames to report. Skip formatting it, a test adds dozens of these steps.
+    const filteredStack = data.category === 'fixture' && !data.location ? [] : filteredStackTrace(captureRawStack());
     let boxedStack = parentStep?.boxedStack;
     let location = data.location;
     if (!boxedStack && data.box) {
