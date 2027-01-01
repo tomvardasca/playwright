@@ -4916,6 +4916,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `SO-032` | `page/page-select-option.spec.ts` | should wait for optgroup to be enabled |
 | `SO-033` | `page/page-select-option.spec.ts` | should wait for select to be swapped |
 | `SO-034` | `page/page-select-option.spec.ts` | should wait for select to become non-inert |
+| `SO-035` | `page/page-select-option.spec.ts` | should consume overlapping values and labels in document order |
 
 ### SQ — Sequence
 

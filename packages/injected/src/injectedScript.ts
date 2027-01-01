@@ -27,6 +27,7 @@ import { Highlight } from './highlight';
 import { kLayoutSelectorNames, layoutSelectorScore } from './layoutSelectorUtils';
 import { createRoleEngine } from './roleSelectorEngine';
 import { beginAriaCaches, endAriaCaches, getAriaDisabled, getAriaRole, getCheckedAllowMixed, getCheckedWithoutMixed, getElementAccessibleDescription, getElementAccessibleErrorMessage, getElementAccessibleNameText, getReadonly } from './roleUtils';
+import { createOptionMatcher } from './selectOptions';
 import { SelectorEvaluatorImpl, sortInDOMOrder } from './selectorEvaluator';
 import { generateSelector } from './selectorGenerator';
 import { elementMatchesText, elementText, getElementLabels } from './selectorUtils';
@@ -40,6 +41,7 @@ import type { Language } from '@isomorphic/locatorGenerators';
 import type { AttributeSelectorPart, NestedSelectorBody, ParsedSelector, ParsedSelectorPart } from '@isomorphic/selectorParser';
 import type { AriaSnapshot, AriaTreeOptions } from './ariaSnapshot';
 import type { LayoutSelectorName } from './layoutSelectorUtils';
+import type { OptionToSelect } from './selectOptions';
 import type { SelectorEngine, SelectorRoot } from './selectorEngine';
 import type { GenerateSelectorOptions } from './selectorGenerator';
 import type { ElementText, TextMatcher } from './selectorUtils';
@@ -853,47 +855,27 @@ export class InjectedScript {
     throw this.createStacklessError(`Unexpected element state "${state}"`);
   }
 
-  selectOptions(node: Node, optionsToSelect: (Node | { valueOrLabel?: string, value?: string, label?: string, index?: number })[]): string[] | 'error:notconnected' | 'error:optionsnotfound' | 'error:optionnotenabled' {
+  selectOptions(node: Node, optionsToSelect: OptionToSelect[]): string[] | 'error:notconnected' | 'error:optionsnotfound' | 'error:optionnotenabled' {
     const element = this.retarget(node, 'follow-label');
     if (!element)
       return 'error:notconnected';
     if (element.nodeName.toLowerCase() !== 'select')
       throw this.createStacklessError('Element is not a <select> element');
     const select = element as HTMLSelectElement;
-    const options = [...select.options];
-    const selectedOptions = [];
-    let remainingOptionsToSelect = optionsToSelect.slice();
-    for (let index = 0; index < options.length; index++) {
+    const selectedOptions: HTMLOptionElement[] = [];
+    const matcher = createOptionMatcher(optionsToSelect);
+    const options = select.options;
+    for (let index = 0; index < options.length && matcher.remaining.size; index++) {
       const option = options[index];
-      const normalizedOptionLabel = normalizeWhiteSpace(option.label);
-      const filter = (optionToSelect: Node | { valueOrLabel?: string, value?: string, label?: string, index?: number }) => {
-        if (optionToSelect instanceof Node)
-          return option === optionToSelect;
-        const matchesLabel = (label: string) => label === option.label || normalizeWhiteSpace(label) === normalizedOptionLabel;
-        let matches = true;
-        if (optionToSelect.valueOrLabel !== undefined)
-          matches = matches && (optionToSelect.valueOrLabel === option.value || matchesLabel(optionToSelect.valueOrLabel));
-        if (optionToSelect.value !== undefined)
-          matches = matches && optionToSelect.value === option.value;
-        if (optionToSelect.label !== undefined)
-          matches = matches && matchesLabel(optionToSelect.label);
-        if (optionToSelect.index !== undefined)
-          matches = matches && optionToSelect.index === index;
-        return matches;
-      };
-      if (!remainingOptionsToSelect.some(filter))
+      if (!matcher.take(option, index))
         continue;
       if (!this.elementState(option, 'enabled').matches)
         return 'error:optionnotenabled';
       selectedOptions.push(option);
-      if (select.multiple) {
-        remainingOptionsToSelect = remainingOptionsToSelect.filter(o => !filter(o));
-      } else {
-        remainingOptionsToSelect = [];
+      if (!select.multiple)
         break;
-      }
     }
-    if (remainingOptionsToSelect.length)
+    if (matcher.remaining.size && (select.multiple || !selectedOptions.length))
       return 'error:optionsnotfound';
     select.value = undefined as any;
     selectedOptions.forEach(option => option.selected = true);
