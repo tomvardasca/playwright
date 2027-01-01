@@ -63,15 +63,31 @@ function pixelmatch(img1, img2, output, width, height, options) {
     // 35215 is the maximum possible value for the YIQ difference metric
     const maxDelta = 35215 * options.threshold * options.threshold;
     let diff = 0;
+    const out32 = output && !options.diffMask && output.byteOffset % 4 === 0 ?
+        new Uint32Array(output.buffer, output.byteOffset, len) : null;
+    let previousDiff = false;
 
     // compare each pixel of one image against the other one
     for (let y = 0; y < height; y++) {
         for (let x = 0; x < width; x++) {
 
-            const pos = (y * width + x) * 4;
+            const i = y * width + x;
+            // In a uniform 2x2 block each pixel has three equal neighbors, so
+            // antialiased() returns false for both the current and left pixels.
+            // If both images have such a block, their color deltas also repeat.
+            if (out32 && x && y &&
+                a32[i] === a32[i - 1] && a32[i] === a32[i - width] && a32[i] === a32[i - width - 1] &&
+                b32[i] === b32[i - 1] && b32[i] === b32[i - width] && b32[i] === b32[i - width - 1]) {
+                out32[i] = out32[i - 1];
+                if (previousDiff) diff++;
+                continue;
+            }
+
+            previousDiff = false;
+            const pos = i * 4;
 
             // squared YUV distance between colors at this pixel position, negative if the img2 pixel is darker
-            const delta = colorDelta(img1, img2, pos, pos);
+            const delta = a32[i] === b32[i] ? 0 : colorDelta(img1, img2, pos, pos);
 
             // the color difference is above the threshold
             if (Math.abs(delta) > maxDelta) {
@@ -85,8 +101,10 @@ function pixelmatch(img1, img2, output, width, height, options) {
                 } else {
                     // found substantial difference not caused by anti-aliasing; draw it as such
                     if (output) {
-                        drawPixel(output, pos, ...(delta < 0 && options.diffColorAlt || options.diffColor));
+                        const color = delta < 0 && options.diffColorAlt || options.diffColor;
+                        drawPixel(output, pos, color[0], color[1], color[2]);
                     }
+                    previousDiff = true;
                     diff++;
                 }
 

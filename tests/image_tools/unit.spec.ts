@@ -72,6 +72,29 @@ test('image comparator should encode the diff only once on demand', {
   expect(encodedDiff.equals(PNG.sync.write(diffImage))).toBe(true);
 });
 
+test('image comparator should count and draw adjacent solid areas independently', () => {
+  const expected = new PNG({ width: 6, height: 3 });
+  expected.data.fill(255);
+  const actual = new PNG({ width: 6, height: 3 });
+  for (let y = 0; y < 3; y++) {
+    for (let x = 0; x < 6; x++) {
+      const value = x < 2 || x >= 4 ? 0 : 254;
+      actual.data.set([value, value, value, 255], (y * 6 + x) * 4);
+    }
+  }
+  const compare = utils.getComparator('image/png');
+  const a = PNG.sync.write(actual);
+  const b = PNG.sync.write(expected);
+  expect(compare(a, b, { maxDiffPixels: 12 })).toBeNull();
+  const result = compare(a, b, { maxDiffPixels: 11 });
+  expect(result!.errorMessage).toContain('12 pixels');
+  const diff = PNG.sync.read(result!.diff!());
+  const red = [255, 0, 0, 255];
+  const white = [255, 255, 255, 255];
+  const row = [...red, ...red, ...white, ...white, ...red, ...red];
+  expect([...diff.data]).toEqual([...row, ...row, ...row]);
+});
+
 test('srgb to lab conversion should work', async () => {
   const srgb = [123, 81, 252];
   const [x, y, z] = srgb2xyz(srgb);
