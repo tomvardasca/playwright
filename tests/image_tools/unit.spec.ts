@@ -48,6 +48,34 @@ test('image comparator should skip decoding identical buffers', {
   }
 });
 
+test('image comparator should match opaque RGB screenshots across PNG row filters', () => {
+  const image = randomPNG(137, 83, 239);
+  for (let i = 3; i < image.data.length; i += 4)
+    image.data[i] = 255;
+  image.data.copyWithin(137 * 4, 0, 137 * 4);
+  const expected = PNG.sync.write(image);
+  const compare = utils.getComparator('image/png');
+  for (const filterType of [0, 1, 2, 3, 4]) {
+    const rgb = PNG.sync.write(image, { colorType: 2, filterType });
+    expect(compare(rgb, expected, { threshold: 0 })).toBeNull();
+  }
+});
+
+test('image comparator should match RGB screenshots with different compression', () => {
+  const image = randomPNG(137, 83, 239);
+  const a = PNG.sync.write(image, { colorType: 2, deflateLevel: 0 });
+  const b = PNG.sync.write(image, { colorType: 2, deflateLevel: 9 });
+  expect(a.equals(b)).toBe(false);
+  expect(utils.getComparator('image/png')(a, b)).toBeNull();
+});
+
+test('image comparator should reject corrupt RGB screenshot data', () => {
+  const image = randomPNG(53, 41, 101);
+  const rgb = PNG.sync.write(image, { colorType: 2 });
+  rgb[29] ^= 1;
+  expect(() => utils.getComparator('image/png')(rgb, PNG.sync.write(image))).toThrow();
+});
+
 test('image comparator should encode the diff only once on demand', {
   annotation: { type: 'issue', description: 'https://github.com/microsoft/playwright/issues/44366' },
 }, () => {

@@ -23,6 +23,7 @@ import { padImageToSize } from '@isomorphic/imageUtils';
 // @ts-ignore
 import pixelmatch from './third_party/pixelmatch';
 import { compare } from './image_tools/compare';
+import { decodeScreenshotPNGs } from './image_tools/screenshotPNG';
 import { decodeWebp } from './webp/webp';
 
 import type { ImageData } from '@isomorphic/imageUtils';
@@ -66,14 +67,14 @@ function compareImages(mimeType: string, actualBuffer: Buffer | string, expected
     return null;
 
   const decode = (buffer: Buffer): ImageData => {
-    if (mimeType === 'image/png')
-      return PNG.sync.read(buffer);
     if (mimeType === 'image/webp')
       return decodeWebp(buffer);
     return jpegjs.decode(buffer, { maxMemoryUsageInMB: JPEG_JS_MAX_BUFFER_SIZE_IN_MB });
   };
-  let actual: ImageData = decode(actualBuffer);
-  let expected: ImageData = decode(expectedBuffer);
+  const images = mimeType === 'image/png' ? decodeScreenshotPNGs(actualBuffer, expectedBuffer) : [decode(actualBuffer), decode(expectedBuffer)];
+  if (!images)
+    return null;
+  let [actual, expected] = images;
   if (actual.width === expected.width && actual.height === expected.height && actual.data.equals(expected.data))
     return null;
   const size = { width: Math.max(expected.width, actual.width), height: Math.max(expected.height, actual.height) };
