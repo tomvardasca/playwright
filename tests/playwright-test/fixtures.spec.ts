@@ -850,3 +850,24 @@ test('should not treat fixtures as thenable promise', async ({ runInlineTest }) 
   });
   expect(results[0].status).toBe('passed');
 });
+
+test('should not capture stacks for builtin fixture steps', async ({ runInlineTest }) => {
+  const result = await runInlineTest({
+    'a.test.ts': `
+      import { test } from '@playwright/test';
+      // Count formatted stacks taken while Fixture.setup or Fixture.teardown adds a step.
+      let fixtureStepStacks = 0;
+      const prepareStackTrace = Error.prepareStackTrace;
+      Error.prepareStackTrace = (error, callSites) => {
+        if (callSites.some(s => s.getFunctionName() === '_addStep') && callSites.some(s => s.getTypeName() === 'Fixture'))
+          ++fixtureStepStacks;
+        return prepareStackTrace ? prepareStackTrace(error, callSites) : [String(error), ...callSites.map(s => '    at ' + s)].join('\\n');
+      };
+      test('pass', async () => {});
+      test.afterAll(() => console.log('%%fixtureStepStacks=' + fixtureStepStacks));
+    `,
+  }, { workers: 1 });
+  expect(result.exitCode).toBe(0);
+  expect(result.passed).toBe(1);
+  expect(result.outputLines).toEqual(['fixtureStepStacks=0']);
+});
