@@ -16,6 +16,7 @@
  */
 
 import { assert } from '@isomorphic/assert';
+import { ManualPromise } from '@isomorphic/manualPromise';
 import { helper } from './helper';
 
 import type * as dom from './dom';
@@ -166,6 +167,7 @@ function inPagePrepareForScreenshots(screenshotStyle: string, hideCaret: boolean
 
 export class Screenshotter {
   private _queue = new TaskQueue();
+  private _pendingCapture?: ManualPromise<void>;
   private _page: Page;
 
   constructor(page: Page) {
@@ -173,15 +175,45 @@ export class Screenshotter {
     this._queue = new TaskQueue();
   }
 
+  get pendingCapture(): Promise<void> | undefined {
+    return this._pendingCapture;
+  }
+
+  private _finishCapture() {
+    this._pendingCapture?.resolve();
+    this._pendingCapture = undefined;
+  }
+
+  private async _readGeometry<T>(progress: Progress, read: () => T, fullPage = false): Promise<T> {
+    const frame = this._page.mainFrame();
+    if (this._page.browserContext._browser.options.name === 'chromium') {
+      // Read the dimensions by value without injecting a polling script or
+      // creating a handle. Retry the read if navigation replaced its context.
+      if (fullPage)
+        this._pendingCapture = new ManualPromise();
+      const expression = `(${read})()`;
+      const result = await frame.retryWithProgressAndTimeouts(progress, [100], async () => {
+        const context = await progress.race(frame.utilityContext());
+        return progress.race(context.rawEvaluateJSON(expression));
+      });
+      if (result)
+        return result;
+      // A reload may be needed to restore a missing document element.
+      if (fullPage)
+        this._finishCapture();
+    }
+    return frame.waitForFunctionValueInUtility(progress, read);
+  }
+
   private async _originalViewportSize(progress: Progress): Promise<types.Size> {
     let viewportSize = this._page.emulatedSize()?.viewport;
     if (!viewportSize)
-      viewportSize = await this._page.mainFrame().waitForFunctionValueInUtility(progress, () => ({ width: window.innerWidth, height: window.innerHeight }));
+      viewportSize = await this._readGeometry(progress, () => ({ width: window.innerWidth, height: window.innerHeight }));
     return viewportSize;
   }
 
   private async _fullPageSize(progress: Progress): Promise<types.Size> {
-    const fullPageSize = await this._page.mainFrame().waitForFunctionValueInUtility(progress, () => {
+    const fullPageSize = await this._readGeometry(progress, () => {
       const { body, documentElement } = document;
       if (!documentElement)
         return null;
@@ -197,7 +229,7 @@ export class Screenshotter {
             body?.clientHeight ?? 0, documentElement.clientHeight
         ),
       };
-    });
+    }, true /* fullPage */);
     return fullPageSize!;
   }
 
@@ -210,6 +242,8 @@ export class Screenshotter {
       try {
         if (options.fullPage) {
           const fullPageSize = await this._fullPageSize(progress);
+          if (this._page.browserContext._browser.options.name === 'chromium')
+            this._pendingCapture ??= new ManualPromise();
           let documentRect = { x: 0, y: 0, width: fullPageSize.width, height: fullPageSize.height };
           const fitsViewport = fullPageSize.width <= viewportSize.width && fullPageSize.height <= viewportSize.height;
           if (options.clip)
@@ -219,6 +253,7 @@ export class Screenshotter {
         const viewportRect = options.clip ? trimClipToSize(options.clip, viewportSize) : { x: 0, y: 0, ...viewportSize };
         return await this._screenshot(progress, format, undefined, viewportRect, true, options);
       } finally {
+        this._finishCapture();
         await progress.race(this._restorePageAfterScreenshot()).catch(() => {});
       }
     });
@@ -240,7 +275,7 @@ export class Screenshotter {
         assert(boundingBox.height !== 0, 'Node has 0 height.');
 
         const fitsViewport = boundingBox.width <= viewportSize.width && boundingBox.height <= viewportSize.height;
-        const scrollOffset = await this._page.mainFrame().waitForFunctionValueInUtility(progress, () => ({ x: window.scrollX, y: window.scrollY }));
+        const scrollOffset = await this._readGeometry(progress, () => ({ x: window.scrollX, y: window.scrollY }));
         const documentRect = { ...boundingBox };
         documentRect.x += scrollOffset.x;
         documentRect.y += scrollOffset.y;

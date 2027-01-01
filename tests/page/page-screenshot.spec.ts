@@ -567,6 +567,16 @@ it.describe('page screenshot', () => {
     ]);
   });
 
+  it('SS-099 should allow reload while a full-page screenshot waits for the document root', async ({ page, server, browserName }) => {
+    it.skip(browserName !== 'chromium');
+    await page.goto(server.EMPTY_PAGE);
+    await page.evaluate(() => document.documentElement.remove());
+    const screenshot = page.screenshot({ fullPage: true });
+    await rafraf(page);
+    await page.reload();
+    expect((await screenshot).length).toBeGreaterThan(0);
+  });
+
   it('SS-096 should not wait for unused font face with failed local() source', async ({ page, server, browserName }) => {
     it.info().annotations.push({ type: 'issue', description: 'https://github.com/microsoft/playwright/issues/42986' });
     it.fixme(browserName === 'webkit', 'Fixed upstream in https://commits.webkit.org/323883@main');
