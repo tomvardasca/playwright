@@ -120,6 +120,27 @@ it('SE-079 getByLabel should work with multiply-labelled input', async ({ page }
   expect(await page.getByLabel('First or Last').evaluate(e => e.id)).toBe('target');
 });
 
+it('SE-168 getByLabel should follow changes to label associations across queries', async ({ page, browserName }) => {
+  it.skip(browserName !== 'chromium', 'Only Chromium indexes native labels for document queries.');
+  await page.setContent(`<label for=a>Amount</label><section><input id=a><input id=b></section>`);
+  const amount = page.getByLabel('Amount');
+  await expect(amount).toHaveId('a');
+  await page.locator('label').evaluate(label => label.setAttribute('for', 'b'));
+  await expect(amount).toHaveId('b');
+  await expect(page.locator('section').getByLabel('Amount')).toHaveId('b');
+});
+
+it('SE-169 getByLabel should preserve control order and separate shadow labels', async ({ page }) => {
+  await page.setContent(`
+    <label for=b>Amount</label><label for=a>Amount</label>
+    <input id=a value=first><input id=b value=second><div></div>
+  `);
+  await page.locator('div').evaluate(host => {
+    host.attachShadow({ mode: 'open' }).innerHTML = '<label for=a>Amount</label><input id=a value=shadow>';
+  });
+  expect(await page.getByLabel('Amount').evaluateAll(inputs => inputs.map(input => input.getAttribute('value')))).toEqual(['first', 'second', 'shadow']);
+});
+
 it('SE-080 getByLabel should work with ancestor label and multiple controls', async ({ page }) => {
   await page.setContent(`<label>Name<button id=target>Click me</button><input type=text></label>`);
   expect(await page.getByLabel('Name').evaluate(e => e.id)).toBe('target');

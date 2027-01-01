@@ -4793,6 +4793,8 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `SE-165` | `library/selectors-register.spec.ts` | should throw "already registered" error when registering |
 | `SE-166` | `library/selectors-register.spec.ts` | should not rely on engines working from the root |
 | `SE-167` | `library/selectors-register.spec.ts` | should throw a nice error if the selector returns a bad value |
+| `SE-168` | `page/selectors-get-by.spec.ts` | getByLabel should follow changes to label associations across queries |
+| `SE-169` | `page/selectors-get-by.spec.ts` | getByLabel should preserve control order and separate shadow labels |
 
 ### SF — Serialized filesystem
 

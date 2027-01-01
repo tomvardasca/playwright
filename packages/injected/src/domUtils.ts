@@ -65,13 +65,16 @@ export function enclosingShadowRootOrDocument(element: Element): Document | Shad
     return node as Document | ShadowRoot;
 }
 
-export function getAssociatedLabels(element: Element): HTMLLabelElement[] {
+export function getAssociatedLabels(element: Element, indexDocumentLabels = false): HTMLLabelElement[] {
   // https://html.spec.whatwg.org/multipage/forms.html#category-label
   const isNonHiddenInput = element.nodeName === 'INPUT' && (element as HTMLInputElement).type !== 'hidden';
-  if (['BUTTON', 'METER', 'OUTPUT', 'PROGRESS', 'SELECT', 'TEXTAREA'].includes(element.nodeName) || isNonHiddenInput)
-    return [...(element as HTMLInputElement).labels || []];
-  if (!element.localName.includes('-'))
+  if (['BUTTON', 'METER', 'OUTPUT', 'PROGRESS', 'SELECT', 'TEXTAREA'].includes(element.nodeName) || isNonHiddenInput) {
+    // Shadow roots have their own label associations. Keep using the native list there.
+    if (!indexDocumentLabels || !cacheLabelsByControl || element.getRootNode() !== element.ownerDocument)
+      return [...(element as HTMLInputElement).labels || []];
+  } else if (!element.localName.includes('-')) {
     return [];
+  }
 
   // Custom elements expose labels only through ElementInternals. Read the association from the labels instead.
   const root = element.getRootNode() as Document | DocumentFragment | Element;

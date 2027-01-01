@@ -115,7 +115,7 @@ export function elementMatchesText(cache: Map<Element | ShadowRoot, ElementText>
   return 'self';
 }
 
-export function getElementLabels(textCache: Map<Element | ShadowRoot, ElementText>, element: Element, options?: { skipRefsInsideElement?: boolean }): ElementText[] {
+export function getElementLabels(textCache: Map<Element | ShadowRoot, ElementText>, element: Element, options?: { skipRefsInsideElement?: boolean, indexDocumentLabels?: boolean }): ElementText[] {
   let labels = getAriaLabelledByElements(element);
   if (labels) {
     if (options?.skipRefsInsideElement)
@@ -126,5 +126,5 @@ export function getElementLabels(textCache: Map<Element | ShadowRoot, ElementTex
   if (ariaLabel !== null && !!ariaLabel.trim())
     return [{ full: ariaLabel, normalized: normalizeWhiteSpace(ariaLabel), immediate: [ariaLabel] }];
 
-  return getAssociatedLabels(element).map(label => elementText(textCache, label));
+  return getAssociatedLabels(element, options?.indexDocumentLabels).map(label => elementText(textCache, label));
 }
