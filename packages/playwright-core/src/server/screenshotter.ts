@@ -62,12 +62,12 @@ function inPagePrepareForScreenshots(screenshotStyle: string, hideCaret: boolean
   const collectRoots = (root: Document | ShadowRoot, roots: (Document|ShadowRoot)[] = []): (Document|ShadowRoot)[] => {
     roots.push(root);
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-    do {
-      const node = walker.currentNode;
-      const shadowRoot = node instanceof Element ? node.shadowRoot : null;
+    // The root is a Document or ShadowRoot. Only its element descendants can host a shadow root.
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const shadowRoot = (node as Element).shadowRoot;
       if (shadowRoot)
         collectRoots(shadowRoot, roots);
-    } while (walker.nextNode());
+    }
     return roots;
   };
 
