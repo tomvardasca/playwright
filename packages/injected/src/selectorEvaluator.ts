@@ -46,7 +46,8 @@ type QueryCache = Map<any, { rest: any[], result: any }[]>;
 
 export class SelectorEvaluatorImpl implements SelectorEvaluator {
   private _engines: Map<string, SelectorEngine>;
-  private _cacheQueryCSS: QueryCache;
+  private _cacheQueryCSS = new Map<string, Map<QueryContext['scope'], Element[]>>();
+  private _cacheQueryCSSLight = new Map<string, Map<QueryContext['scope'], Element[]>>();
   private _cacheMatches: QueryCache;
   private _cacheQuery: QueryCache;
   private _cacheMatchesSimple: QueryCache;
@@ -60,7 +61,6 @@ export class SelectorEvaluatorImpl implements SelectorEvaluator {
 
   constructor() {
     this._cacheText = new Map();
-    this._cacheQueryCSS = new Map();
     this._cacheMatches = new Map();
     this._cacheQuery = new Map();
     this._cacheMatchesSimple = new Map();
@@ -104,6 +104,7 @@ export class SelectorEvaluatorImpl implements SelectorEvaluator {
     --this._retainCacheCounter;
     if (!this._retainCacheCounter) {
       this._cacheQueryCSS.clear();
+      this._cacheQueryCSSLight.clear();
       this._cacheMatches.clear();
       this._cacheQuery.clear();
       this._cacheMatchesSimple.clear();
@@ -157,6 +158,14 @@ export class SelectorEvaluatorImpl implements SelectorEvaluator {
     const selector = this._checkSelector(s);
     this.begin();
     try {
+      // A single native CSS selector needs neither parent matching nor layout scoring.
+      // Chained locators can run the same query in thousands of different scopes.
+      const single = Array.isArray(selector) ? (selector.length === 1 ? selector[0] : undefined) : selector;
+      if (single?.simples?.length === 1) {
+        const simple = single.simples[0].selector;
+        if (!simple.functions.length)
+          return this._queryCSS(context, simple.css || '*');
+      }
       return this._cached<Element[]>(this._cacheQuery, selector, [context.scope, context.pierceShadow, context.originalScope], () => {
         if (Array.isArray(selector))
           return this._queryEngine(isEngine, context, selector);
@@ -355,22 +364,33 @@ export class SelectorEvaluatorImpl implements SelectorEvaluator {
   }
 
   _queryCSS(context: QueryContext, css: string): Element[] {
-    return this._cached<Element[]>(this._cacheQueryCSS, css, [context.scope, context.pierceShadow, context.originalScope], () => {
-      let result: Element[] = [];
-      function query(root: Element | ShadowRoot | Document) {
-        result = result.concat([...root.querySelectorAll(css)]);
-        if (!context.pierceShadow)
-          return;
-        if ((root as Element).shadowRoot)
-          query((root as Element).shadowRoot!);
-        for (const element of root.querySelectorAll('*')) {
-          if (element.shadowRoot)
-            query(element.shadowRoot);
-        }
+    // Native CSS depends only on the search root and whether to pierce shadow roots.
+    // Index roots directly instead of scanning all prior scopes for this CSS string.
+    const cache = context.pierceShadow ? this._cacheQueryCSS : this._cacheQueryCSSLight;
+    let byScope = cache.get(css);
+    if (!byScope) {
+      byScope = new Map();
+      cache.set(css, byScope);
+    }
+    const cached = byScope.get(context.scope);
+    if (cached)
+      return cached;
+
+    let result: Element[] = [];
+    function query(root: Element | ShadowRoot | Document) {
+      result = result.concat([...root.querySelectorAll(css)]);
+      if (!context.pierceShadow)
+        return;
+      if ((root as Element).shadowRoot)
+        query((root as Element).shadowRoot!);
+      for (const element of root.querySelectorAll('*')) {
+        if (element.shadowRoot)
+          query(element.shadowRoot);
       }
-      query(context.scope);
-      return result;
-    });
+    }
+    query(context.scope);
+    byScope.set(context.scope, result);
+    return result;
   }
 
   private _getEngine(name: string): SelectorEngine {

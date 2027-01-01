@@ -198,6 +198,16 @@ it('LO-173 should support locator.filter', async ({ page, trace }) => {
   await expect(page.locator(`div`).filter({ hasNot: page.locator('span') })).toHaveCount(0);
   await expect(page.locator(`div`).filter({ hasNotText: 'hello' })).toHaveCount(1);
   await expect(page.locator(`div`).filter({ hasNotText: 'foo' })).toHaveCount(2);
+
+  await page.locator('div').first().evaluate(div => {
+    div.attachShadow({ mode: 'open' }).innerHTML = '<span class="target">shadow</span>';
+  });
+  const rows = page.locator('div');
+  expect(await rows.locator('span').allTextContents()).toEqual(['hello', 'shadow', 'world']);
+  expect(await rows.filter({ has: page.locator('span.target') }).allTextContents()).toEqual(['hello']);
+  expect(await rows.filter({ hasNot: page.locator('span.target') }).allTextContents()).toEqual(['world']);
+  await page.locator('span.target').evaluate(span => span.remove());
+  expect(await rows.locator('span.target').count()).toBe(0);
 });
 
 it('LO-174 should support locator.and', async ({ page }) => {
