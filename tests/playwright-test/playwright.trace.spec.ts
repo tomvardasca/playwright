@@ -350,16 +350,22 @@ test('should retain traces for interrupted tests', async ({ runInlineTest }, tes
     `,
     'a.spec.ts': `
       import { test, expect } from '@playwright/test';
+      import fs from 'fs';
+      import path from 'path';
       test('test 1', async ({ page }) => {
-        await page.waitForTimeout(2000);
+        // Wait until the other worker has a trace to interrupt, regardless of browser startup order.
+        await expect.poll(() => fs.existsSync(path.join(__dirname, 'ready')), { timeout: test.info().timeout }).toBe(true);
         expect(1).toBe(2);
       });
     `,
     'b.spec.ts': `
-      import { test, expect } from '@playwright/test';
+      import { test } from '@playwright/test';
+      import fs from 'fs';
+      import path from 'path';
       test('test 2', async ({ page }) => {
         await page.goto('about:blank');
-        await page.waitForTimeout(5000);
+        fs.writeFileSync(path.join(__dirname, 'ready'), '');
+        await new Promise(() => {});
       });
     `,
   }, { workers: 2 });
