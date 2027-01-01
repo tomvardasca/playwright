@@ -76,6 +76,10 @@ it('SE-001 should work with large DOM @smoke', async ({ page, server }) => {
 
 it('SE-002 should work for open shadow roots', async ({ page, server }) => {
   await page.goto(server.PREFIX + '/deep-shadow.html');
+  const expected = ['Hello from root1', 'Hello from root2', 'Hello from root3', 'Hello from root3 #2'];
+  expect(await page.locator('span').allTextContents()).toEqual(expected);
+  expect(await page.locator('*').evaluateAll(elements => elements.filter(e => e.tagName === 'SPAN').map(e => e.textContent))).toEqual(expected);
+  expect(await page.locator('css:light=span').count()).toBe(0);
   expect(await page.$eval(`css=span`, e => e.textContent)).toBe('Hello from root1');
   expect(await page.$eval(`css=[attr="value\\ space"]`, e => e.textContent)).toBe('Hello from root3 #2');
   expect(await page.$eval(`css=[attr='value\\ \\space']`, e => e.textContent)).toBe('Hello from root3 #2');

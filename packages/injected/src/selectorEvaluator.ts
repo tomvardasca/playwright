@@ -378,12 +378,19 @@ export class SelectorEvaluatorImpl implements SelectorEvaluator {
 
     let result: Element[] = [];
     function query(root: Element | ShadowRoot | Document) {
-      result = result.concat([...root.querySelectorAll(css)]);
+      const matches = root.querySelectorAll(css);
+      if (root === context.scope) {
+        result = [...matches];
+      } else {
+        // Append shadow matches without copying the results of all previous roots.
+        for (const match of matches)
+          result.push(match);
+      }
       if (!context.pierceShadow)
         return;
       if ((root as Element).shadowRoot)
         query((root as Element).shadowRoot!);
-      for (const element of root.querySelectorAll('*')) {
+      for (const element of css === '*' ? matches : root.querySelectorAll('*')) {
         if (element.shadowRoot)
           query(element.shadowRoot);
       }
