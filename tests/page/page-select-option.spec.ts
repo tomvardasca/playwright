@@ -479,3 +479,17 @@ it('SO-034 should wait for select to become non-inert', {
   expect(error.message).toContain('Timeout 1000ms exceeded');
   expect(error.message).toContain('element is inert');
 });
+
+it('SO-035 should consume overlapping values and labels in document order', async ({ page }) => {
+  await page.setContent(`
+    <select multiple>
+      <option value="first" label="A   B"></option>
+      <option value="A B">Later</option>
+      <option value="last">Last</option>
+      <option disabled value="first">Duplicate</option>
+    </select>
+  `);
+  const select = page.locator('select');
+  expect(await select.selectOption(['last', 'A B', 'first', 'A B'])).toEqual(['first', 'last']);
+  expect(await select.selectOption([{ value: 'A B' }, { label: ' A B ' }])).toEqual(['first', 'A B']);
+});
