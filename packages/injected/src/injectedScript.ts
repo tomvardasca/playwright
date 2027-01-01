@@ -517,10 +517,13 @@ export class InjectedScript {
       queryAll: (root: SelectorRoot, selector: string): Element[] => {
         const { matcher } = createTextMatcher(selector, true);
         const allElements = this._evaluator._queryCSS({ scope: root as Document | Element, pierceShadow: true }, '*');
+        // Chromium can scan the entire document for every control's live labels list.
+        // Reuse the per-query label index when searching the whole document.
+        const options = { indexDocumentLabels: this._browserName === 'chromium' && root.nodeType === 9 /* Node.DOCUMENT_NODE */ };
         beginDOMCaches();
         try {
           return allElements.filter(element => {
-            return getElementLabels(this._evaluator._cacheText, element).some(label => matcher(label));
+            return getElementLabels(this._evaluator._cacheText, element, options).some(label => matcher(label));
           });
         } finally {
           endDOMCaches();
