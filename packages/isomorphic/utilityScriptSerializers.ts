@@ -141,11 +141,17 @@ export function typedArrayToBase64(array: any) {
    */
   if ('toBase64' in array)
     return array.toBase64();
-  const binary = Array.from(new Uint8Array(array.buffer, array.byteOffset, array.byteLength)).map(b => String.fromCharCode(b)).join('');
+  // Encode the bytes of non-Uint8 views without expanding each byte into a JS string.
+  const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+  if (typeof bytes.toBase64 === 'function')
+    return bytes.toBase64();
+  const binary = Array.from(bytes).map(b => String.fromCharCode(b)).join('');
   return btoa(binary);
 }
 
 function base64ToTypedArray(base64: string, TypedArrayConstructor: any) {
+  if (typeof Uint8Array.fromBase64 === 'function')
+    return new TypedArrayConstructor(Uint8Array.fromBase64(base64).buffer);
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++)
