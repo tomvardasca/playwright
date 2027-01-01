@@ -198,16 +198,37 @@ it('LO-173 should support locator.filter', async ({ page, trace }) => {
   await expect(page.locator(`div`).filter({ hasNot: page.locator('span') })).toHaveCount(0);
   await expect(page.locator(`div`).filter({ hasNotText: 'hello' })).toHaveCount(1);
   await expect(page.locator(`div`).filter({ hasNotText: 'foo' })).toHaveCount(2);
+});
 
-  await page.locator('div').first().evaluate(div => {
+it('LO-201 should traverse shadow roots in scoped CSS queries', async ({ page }) => {
+  await page.setContent('<div><span>hello</span></div><div><span>world</span></div>');
+  const rows = page.locator('div');
+  await rows.first().evaluate(div => {
+    div.attachShadow({ mode: 'open' }).innerHTML = '<span>shadow</span>';
+  });
+  expect(await rows.locator('span').allTextContents()).toEqual(['hello', 'shadow', 'world']);
+});
+
+it('LO-202 should filter rows by elements in their shadow roots', async ({ page }) => {
+  await page.setContent('<div>hello</div><div>world</div>');
+  const rows = page.locator('div');
+  await rows.first().evaluate(div => {
     div.attachShadow({ mode: 'open' }).innerHTML = '<span class="target">shadow</span>';
   });
-  const rows = page.locator('div');
-  expect(await rows.locator('span').allTextContents()).toEqual(['hello', 'shadow', 'world']);
   expect(await rows.filter({ has: page.locator('span.target') }).allTextContents()).toEqual(['hello']);
   expect(await rows.filter({ hasNot: page.locator('span.target') }).allTextContents()).toEqual(['world']);
-  await page.locator('span.target').evaluate(span => span.remove());
-  expect(await rows.locator('span.target').count()).toBe(0);
+});
+
+it('LO-203 should refresh scoped CSS queries after a shadow DOM mutation', async ({ page }) => {
+  await page.setContent('<div></div>');
+  const row = page.locator('div');
+  await row.evaluate(div => {
+    div.attachShadow({ mode: 'open' }).innerHTML = '<span class="target">shadow</span>';
+  });
+  const targets = row.locator('span.target');
+  expect(await targets.count()).toBe(1);
+  await targets.evaluate(span => span.remove());
+  expect(await targets.count()).toBe(0);
 });
 
 it('LO-174 should support locator.and', async ({ page }) => {

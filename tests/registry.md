@@ -3741,6 +3741,9 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `LO-198` | `library/locator-highlight.spec.ts` | highlight should work with a custom selector engine that runs in the main world |
 | `LO-199` | `library/locator-highlight.spec.ts` | highlight should resolve relative to the frame of the locator |
 | `LO-200` | `page/locator-wait-for-function.spec.ts` | should throw when predicate rejects |
+| `LO-201` | `page/locator-query.spec.ts` | should traverse shadow roots in scoped CSS queries |
+| `LO-202` | `page/locator-query.spec.ts` | should filter rows by elements in their shadow roots |
+| `LO-203` | `page/locator-query.spec.ts` | should refresh scoped CSS queries after a shadow DOM mutation |
 
 ### MC — Multiple clients
 
