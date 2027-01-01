@@ -63,7 +63,9 @@ it.describe('page screenshot', () => {
     }
   });
 
-  it('SS-100 should leave hidden form fields untouched when hiding the caret', async ({ page }) => {
+  it('SS-100 should leave hidden form fields untouched when hiding the caret', {
+    annotation: { type: 'issue', description: 'https://github.com/tomvardasca/playwright/pull/23' },
+  }, async ({ page }) => {
     await page.setContent(`
       <style>input[style] + div { background: red; }</style>
       <input type="HiDdEn">
