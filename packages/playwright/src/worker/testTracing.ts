@@ -186,6 +186,13 @@ export class TestTracing {
     }
 
     const zipFile = new yazl.ZipFile();
+    const entryNames = new Set<string>();
+    const addBuffer = (buffer: Buffer, name: string) => {
+      if (entryNames.has(name))
+        return;
+      entryNames.add(name);
+      zipFile.addBuffer(buffer, name);
+    };
 
     if (!this._options?.attachments) {
       for (const event of this._traceEvents) {
@@ -204,12 +211,11 @@ export class TestTracing {
       }
       for (const sourceFile of sourceFiles) {
         await fs.promises.readFile(sourceFile, 'utf8').then(source => {
-          zipFile.addBuffer(Buffer.from(source), 'src/' + calculateSha1(sourceFile) + path.extname(sourceFile));
+          addBuffer(Buffer.from(source), 'src/' + calculateSha1(sourceFile) + path.extname(sourceFile));
         }).catch(() => {});
       }
     }
 
-    const sha1s = new Set<string>();
     for (const event of this._traceEvents.filter(e => e.type === 'after') as trace.AfterActionTraceEvent[]) {
       for (const attachment of (event.attachments || [])) {
         let contentPromise: Promise<Buffer | undefined> | undefined;
@@ -226,24 +232,17 @@ export class TestTracing {
         attachment.file = 'attachments/' + sha1;
         delete attachment.path;
         delete attachment.base64;
-        if (sha1s.has(sha1))
-          continue;
-        sha1s.add(sha1);
-        zipFile.addBuffer(content, attachment.file);
+        addBuffer(content, attachment.file);
       }
     }
 
     const traceContent = Buffer.from(this._traceEvents.map(e => JSON.stringify(e)).join('\n'));
-    zipFile.addBuffer(traceContent, testTraceEntryName);
+    addBuffer(traceContent, testTraceEntryName);
 
-    await new Promise<void>((resolve, reject) => {
-      zipFile.end(undefined, () => {
-        zipFile.outputStream.pipe(fs.createWriteStream(this._generateNextTraceRecordingPath())).on('close', resolve).on('error', reject);
-      });
-    });
-
+    // Keep the worker entries first so they take precedence over older traces.
+    // Append the context archives directly instead of compressing the worker data twice.
     const tracePath = this._testInfo.outputPath('trace.zip');
-    await mergeTraceFiles(tracePath, this._temporaryTraceFiles);
+    await mergeTraceFiles(tracePath, this._temporaryTraceFiles, zipFile, entryNames);
     this._testInfo.attachments.push({ name: 'trace', path: tracePath, contentType: 'application/zip' });
   }
 
@@ -341,16 +340,9 @@ function generatePreview(value: any, visited = new Set<any>()): string {
   return String(value);
 }
 
-async function mergeTraceFiles(fileName: string, temporaryTraceFiles: string[]) {
+async function mergeTraceFiles(fileName: string, temporaryTraceFiles: string[], zipFile: yazl.ZipFile, entryNames: Set<string>) {
   temporaryTraceFiles = temporaryTraceFiles.filter(file => fs.existsSync(file));
-  if (temporaryTraceFiles.length === 1) {
-    await fs.promises.rename(temporaryTraceFiles[0], fileName);
-    return;
-  }
-
   const mergePromise = new ManualPromise();
-  const zipFile = new yazl.ZipFile();
-  const entryNames = new Set<string>();
   (zipFile as any as EventEmitter).on('error', error => mergePromise.reject(error));
 
   for (let i = temporaryTraceFiles.length - 1; i >= 0; --i) {
