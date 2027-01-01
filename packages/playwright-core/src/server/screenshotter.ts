@@ -92,7 +92,9 @@ function inPagePrepareForScreenshots(screenshotStyle: string, hideCaret: boolean
   if (hideCaret) {
     const elements = new Map<HTMLElement, { value: string, priority: string }>();
     for (const root of roots) {
-      root.querySelectorAll('input,textarea,[contenteditable]').forEach(element => {
+      // Hidden inputs cannot show a caret. Writing their inline style can also
+      // trigger style observers and leave an empty style attribute after cleanup.
+      root.querySelectorAll('input:not([type=hidden i]),textarea,[contenteditable]').forEach(element => {
         elements.set(element as HTMLElement, {
           value: (element as HTMLElement).style.getPropertyValue('caret-color'),
           priority: (element as HTMLElement).style.getPropertyPriority('caret-color')
