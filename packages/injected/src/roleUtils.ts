@@ -269,7 +269,10 @@ const validRoles: AriaRole[] = ['alert', 'alertdialog', 'application', 'article'
 
 function getExplicitAriaRole(element: Element): AriaRole | null {
   // https://www.w3.org/TR/wai-aria-1.2/#document-handling_author-errors_roles
-  const roles = (element.getAttribute('role') || '').toLowerCase().split(' ').map(role => role.trim());
+  const attribute = element.getAttribute('role');
+  if (!attribute)
+    return null;
+  const roles = attribute.toLowerCase().split(' ').map(role => role.trim());
   return roles.find(role => validRoles.includes(role as any)) as AriaRole || null;
 }
 
@@ -278,12 +281,15 @@ function hasPresentationConflictResolution(element: Element, role: string | null
   return hasGlobalAriaAttribute(element, role) || isFocusable(element);
 }
 
-export function getAriaRole(element: Element): AriaRole | null {
+export function getAriaRole(element: Element, cacheOnlyRole?: string): AriaRole | null {
   const cached = cacheAriaRole?.get(element);
   if (cached !== undefined)
     return cached;
   const role = computeAriaRole(element);
-  cacheAriaRole?.set(element, role);
+  // A role selector scans every element, but only matches need further checks.
+  // Other callers, including accessibility snapshots, still cache every role.
+  if (cacheOnlyRole === undefined || role === cacheOnlyRole)
+    cacheAriaRole?.set(element, role);
   return role;
 }
 
