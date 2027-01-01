@@ -143,7 +143,7 @@ function validateAttributes(attrs: AttributeSelectorPart[], role: string): RoleE
 function queryRole(scope: SelectorRoot, options: RoleEngineOptions, internal: boolean): Element[] {
   const result: Element[] = [];
   const match = (element: Element) => {
-    if (getAriaRole(element) !== options.role)
+    if (getAriaRole(element, options.role) !== options.role)
       return;
     if (options.selected !== undefined && getAriaSelected(element) !== options.selected)
       return;
