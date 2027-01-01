@@ -465,6 +465,11 @@ export class Page extends SdkObject<PageEventMap> {
 
   async reload(progress: Progress, options: types.NavigateOptions): Promise<network.Response | null> {
     return this.mainFrame().raceNavigationAction(progress, async () => {
+      // Chromium can lose the capture response if a reload races with the
+      // compositor. Wait before registering the new navigation.
+      const capture = this.screenshotter.pendingCapture;
+      if (capture)
+        await progress.race(capture);
       // Note: waitForNavigation may fail before we get response to reload(),
       // so we should await it immediately.
       const [response] = await Promise.all([

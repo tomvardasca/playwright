@@ -293,26 +293,28 @@ export class CRPage implements PageDelegate {
   }
 
   async takeScreenshot(progress: Progress, format: 'png' | 'jpeg' | 'webp', documentRect: types.Rect | undefined, viewportRect: types.Rect | undefined, quality: number | undefined, fitsViewport: boolean, scale: 'css' | 'device'): Promise<Buffer> {
-    const { visualViewport, contentSize, cssContentSize } = await progress.race(this._mainFrameSession._client.send('Page.getLayoutMetrics'));
-    if (!documentRect) {
-      documentRect = {
-        x: visualViewport.pageX + viewportRect!.x,
-        y: visualViewport.pageY + viewportRect!.y,
-        ...helper.enclosingIntSize({
-          width: viewportRect!.width / visualViewport.scale,
-          height: viewportRect!.height / visualViewport.scale,
-        })
-      };
+    // Element and full-page clips already use document coordinates. They only
+    // need layout metrics for CSS scaling when there is no emulated scale.
+    let deviceScaleFactor = this._mainFrameSession._metricsOverride?.deviceScaleFactor;
+    let clipScale = 1;
+    if (!documentRect || viewportRect || (scale === 'css' && !deviceScaleFactor)) {
+      const { visualViewport, contentSize, cssContentSize } = await progress.race(this._mainFrameSession._client.send('Page.getLayoutMetrics'));
+      if (!documentRect) {
+        documentRect = {
+          x: visualViewport.pageX + viewportRect!.x,
+          y: visualViewport.pageY + viewportRect!.y,
+          ...helper.enclosingIntSize({
+            width: viewportRect!.width / visualViewport.scale,
+            height: viewportRect!.height / visualViewport.scale,
+          })
+        };
+      }
+      if (viewportRect)
+        clipScale = visualViewport.scale;
+      // Device emulation does not affect the reported content sizes.
+      deviceScaleFactor ||= contentSize.width / cssContentSize.width;
     }
-    // When taking screenshots with documentRect (based on the page content, not viewport),
-    // ignore current page scale.
-    const clip = { ...documentRect, scale: viewportRect ? visualViewport.scale : 1 };
-    if (scale === 'css') {
-      // deviceScaleFactor override does not affect layout metrics, so if it is set,
-      // we use its value rather than computed one.
-      const deviceScaleFactor =  this._mainFrameSession._metricsOverride?.deviceScaleFactor || contentSize.width / cssContentSize.width || 1;
-      clip.scale /= deviceScaleFactor;
-    }
+    const clip = { ...documentRect, scale: scale === 'css' ? clipScale / (deviceScaleFactor || 1) : clipScale };
     const result = await progress.race(this._mainFrameSession._client.send('Page.captureScreenshot', { format, quality, clip, captureBeyondViewport: !fitsViewport }));
     if (!fitsViewport && this._browserContext._options.hasTouch) {
       // Capturing beyond viewport resets touch emulation in Chromium, so we re-apply it.
