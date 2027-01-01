@@ -581,7 +581,9 @@ test('afterEach should get the test status and duration right away', async ({ ru
         const duration = testInfo.duration ? 'XXms' : 'none';
         console.log('\\n%%' + testInfo.title + ': ' + testInfo.status + '; ' + duration);
       });
-      test('failing', () => {
+      test('failing', async () => {
+        // Duration is rounded down to whole milliseconds. A synchronous throw can take less than one.
+        await new Promise(resolve => setTimeout(resolve, 10));
         throw new Error('Oh my!');
       });
       test('timing out', async () => {
