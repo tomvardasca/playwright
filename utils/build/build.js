@@ -531,6 +531,9 @@ function _rewriteVendoredImports(filePath, contents) {
   const bundleSpec = _utilsBundleSpecifier(filePath);
   return contents.replace(VENDORED_PKG_RE, (full, clause, pkg) => {
     const def = VENDORED_MAPPING[pkg];
+    // Keep SDK bindings live. Destructuring would read the lazy exports at startup.
+    if (pkg.startsWith('@modelcontextprotocol/sdk/'))
+      return `import ${clause} from ${bundleSpec};`;
     const parsed = _parseClause(clause);
     if (!parsed)
       return full;
@@ -673,11 +676,34 @@ steps.push(new EsbuildStep({
 const playwrightCoreSrc = filePath('packages/playwright-core/src');
 const commonUtilsSrc = [filePath('packages/protocol/src'), filePath('packages/utils'), filePath('packages/isomorphic')];
 
+// The runner and each worker import utilsBundle, but only MCP needs the SDK.
+// Forward its named exports through getters so esbuild initializes the same
+// bundled ESM modules on first access, including their shared schema state.
+const lazyMcpPlugin = {
+  name: 'lazy-mcp',
+  setup(build) {
+    build.onResolve({ filter: /^@modelcontextprotocol\/sdk\// }, args => {
+      if (args.importer === filePath('packages/playwright-core/src/utilsBundle.ts'))
+        return { path: args.path, namespace: 'lazy-mcp' };
+    });
+    build.onLoad({ filter: /.*/, namespace: 'lazy-mcp' }, async args => {
+      const resolved = await build.resolve(args.path, { kind: 'import-statement', resolveDir: playwrightCoreSrc });
+      if (resolved.errors.length)
+        return { errors: resolved.errors };
+      const contents = Object.keys(VENDORED_MAPPING[args.path].named).map(name =>
+        `Object.defineProperty(exports, '${name}', { enumerable: true, get: () => require(${JSON.stringify(resolved.path)}).${name} });`
+      ).join('\n');
+      return { contents, resolveDir: playwrightCoreSrc };
+    });
+  },
+};
+
 // playwright-core/lib/utilsBundle.js — bundled npm utilities barrel.
 steps.push(new EsbuildStep({
   bundle: true,
   entryPoints: [filePath('packages/playwright-core/src/utilsBundle.ts')],
   outfile: filePath('packages/playwright-core/lib/utilsBundle.js'),
+  plugins: [lazyMcpPlugin],
   external: ['express', '@anthropic-ai/sdk'],
   alias: {
     'raw-body': filePath('utils/build/raw-body.ts'),
