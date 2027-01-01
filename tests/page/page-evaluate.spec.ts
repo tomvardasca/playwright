@@ -104,6 +104,9 @@ it('EV-011 should transfer typed arrays', async ({ page }) => {
     new Int32Array([1, 2, 3]),
     new Uint32Array([1, 2, 3]),
     new Float32Array([1.1, 2.2, 3.3]),
+    new Float32Array([99, -0, 1.5, Infinity, 42]).subarray(1, 4),
+    new Uint8ClampedArray([99, 0, 255, 42]).subarray(1, 3),
+    new Uint16Array(0),
     new Float64Array([1.1, 2.2, 3.3]),
     new BigInt64Array([1n, 2n, 3n]),
     new BigUint64Array([1n, 2n, 3n])
