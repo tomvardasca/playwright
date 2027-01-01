@@ -16,7 +16,7 @@
 
 import * as css from '@isomorphic/cssTokenizer';
 
-import { beginDOMCaches, closestCrossShadow, elementSafeTagName, enclosingShadowRootOrDocument, endDOMCaches, getAssociatedLabels, getElementComputedStyle, isElementStyleVisibilityVisible, isListBoxSelect, isVisibleTextNode, parentElementOrShadowHost } from './domUtils';
+import { beginDOMCaches, closestCrossShadow, elementSafeTagName, enclosingShadowRootOrDocument, endDOMCaches, getAssociatedLabels, getElementComputedStyle, getNativeLabels, isElementStyleVisibilityVisible, isListBoxSelect, isVisibleTextNode, parentElementOrShadowHost } from './domUtils';
 
 import type { AriaRole } from '@isomorphic/ariaSnapshot';
 
@@ -543,7 +543,7 @@ export type AccessibleName = CompositeString & {
   derivedFromContent: boolean,
 };
 
-function computeAccessibleNameComposite(element: Element, includeHidden: boolean, collectElements: boolean): AccessibleName {
+function computeAccessibleNameComposite(element: Element, includeHidden: boolean, collectElements: boolean, documentQuery = false): AccessibleName {
   // https://w3c.github.io/accname/#computation-steps
 
   // step 1.
@@ -557,6 +557,7 @@ function computeAccessibleNameComposite(element: Element, includeHidden: boolean
   const result = getTextAlternativeInternal(element, {
     includeHidden,
     collectElements,
+    documentQuery,
     outDerivedFromContent,
     visitedElements: new Set(),
     embeddedInTargetElement: 'self',
@@ -574,7 +575,7 @@ export function getElementAccessibleName(element: Element, includeHidden: boolea
   return accessibleName;
 }
 
-export function getElementAccessibleNameText(element: Element, includeHidden: boolean): string {
+export function getElementAccessibleNameText(element: Element, includeHidden: boolean, documentQuery = false): string {
   // Reuse the element-collecting composite if it happens to be cached, otherwise compute text only.
   const composite = (includeHidden ? cacheAccessibleNameHidden : cacheAccessibleName)?.get(element);
   if (composite !== undefined)
@@ -582,7 +583,7 @@ export function getElementAccessibleNameText(element: Element, includeHidden: bo
   const cache = (includeHidden ? cacheAccessibleNameTextHidden : cacheAccessibleNameText);
   let text = cache?.get(element);
   if (text === undefined) {
-    text = computeAccessibleNameComposite(element, includeHidden, false /* collectElements */).text;
+    text = computeAccessibleNameComposite(element, includeHidden, false /* collectElements */, documentQuery).text;
     cache?.set(element, text);
   }
   return text;
@@ -696,6 +697,7 @@ export function getElementAccessibleErrorMessage(element: Element): string {
 }
 
 type AccessibleNameOptions = {
+  documentQuery?: boolean,
   visitedElements: Set<Element>,
   collectElements?: boolean,
   includeHidden?: boolean,
@@ -854,7 +856,7 @@ function getTextAlternativeInternal(element: Element, options: AccessibleNameOpt
     // No browsers respect the title attribute, although w3c accname tests disagree. We follow browsers.
     if (tagName === 'INPUT' && (element as HTMLInputElement).type === 'file') {
       options.visitedElements.add(element);
-      const labels = (element as HTMLInputElement).labels || [];
+      const labels = getNativeLabels(element, options.documentQuery);
       if (labels.length && !options.embeddedInLabelledBy)
         return getAccessibleNameFromAssociatedLabels(labels, options);
       return compositeString('Choose File', element, options.collectElements);
@@ -866,7 +868,7 @@ function getTextAlternativeInternal(element: Element, options: AccessibleNameOpt
     // Spec says to ignore this when aria-labelledby is defined, but all browsers take it into account.
     if (tagName === 'INPUT' && (element as HTMLInputElement).type === 'image') {
       options.visitedElements.add(element);
-      const labels = (element as HTMLInputElement).labels || [];
+      const labels = getNativeLabels(element, options.documentQuery);
       if (labels.length && !options.embeddedInLabelledBy)
         return getAccessibleNameFromAssociatedLabels(labels, options);
       const alt = element.getAttribute('alt') || '';
@@ -883,7 +885,7 @@ function getTextAlternativeInternal(element: Element, options: AccessibleNameOpt
     // https://w3c.github.io/html-aam/#button-element-accessible-name-computation
     if (!labelledBy && tagName === 'BUTTON') {
       options.visitedElements.add(element);
-      const labels = (element as HTMLButtonElement).labels || [];
+      const labels = getNativeLabels(element, options.documentQuery);
       if (labels.length)
         return getAccessibleNameFromAssociatedLabels(labels, options);
       // From here, fallthrough to step 2f.
@@ -892,7 +894,7 @@ function getTextAlternativeInternal(element: Element, options: AccessibleNameOpt
     // https://w3c.github.io/html-aam/#output-element-accessible-name-computation
     if (!labelledBy && tagName === 'OUTPUT') {
       options.visitedElements.add(element);
-      const labels = (element as HTMLOutputElement).labels || [];
+      const labels = getNativeLabels(element, options.documentQuery);
       if (labels.length)
         return getAccessibleNameFromAssociatedLabels(labels, options);
       return compositeString(element.getAttribute('title') || '', element, options.collectElements);
@@ -905,7 +907,7 @@ function getTextAlternativeInternal(element: Element, options: AccessibleNameOpt
     // Note: WebKit does not follow the spec and uses placeholder when aria-labelledby is present.
     if (!labelledBy && (tagName === 'TEXTAREA' || tagName === 'SELECT' || tagName === 'INPUT' || tagName === 'METER' || tagName === 'PROGRESS')) {
       options.visitedElements.add(element);
-      const labels = (element as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLMeterElement | HTMLProgressElement)).labels || [];
+      const labels = getNativeLabels(element, options.documentQuery);
       if (labels.length)
         return getAccessibleNameFromAssociatedLabels(labels, options);
 

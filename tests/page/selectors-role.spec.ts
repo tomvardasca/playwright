@@ -637,3 +637,26 @@ test('SE-065 should not match scope by default', async ({ page }) => {
   await expect(children).toHaveCount(2);
   await expect(children).toHaveText(['child 1', 'child 2']);
 });
+
+test('SE-170 should recompute role names after native labels move', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium indexes native labels during document role queries.');
+  await page.setContent(`
+    <label for=a>Approve</label>
+    <section><button id=a>First</button><button id=b>Second</button></section>
+  `);
+  const approve = page.getByRole('button', { name: 'Approve', exact: true });
+  await expect(approve).toHaveId('a');
+  await page.locator('label').evaluate(label => label.setAttribute('for', 'b'));
+  await expect(approve).toHaveId('b');
+  await expect(page.getByRole('button', { name: 'First' })).toHaveId('a');
+  await expect(page.locator('section').getByRole('button', { name: 'Approve' })).toHaveId('b');
+});
+
+test('SE-171 should respect label order and ARIA precedence in role names', async ({ page }) => {
+  await page.setContent(`
+    <label for=a>Billing</label><label>address <input id=a></label>
+    <label for=b>Billing address</label><input id=b aria-label="Shipping address">
+  `);
+  await expect(page.getByRole('textbox', { name: 'Billing address', exact: true })).toHaveId('a');
+  await expect(page.getByRole('textbox', { name: 'Shipping address', exact: true })).toHaveId('b');
+});
