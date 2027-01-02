@@ -22,11 +22,8 @@ import * as diff from 'diff';
 import { MultiMap } from '@isomorphic/multimap';
 
 import { config as commonConfig, FullConfigInternal } from '../common';
-import * as babel from '../transform/babelBundle';
 
 import type { InternalReporter } from '../reporters/internalReporter';
-import type { T } from '../transform/babelBundle';
-const t: typeof T = babel.types;
 
 type Location = {
   file: string;
@@ -59,6 +56,9 @@ export async function applySuggestedRebaselines(config: FullConfigInternal, repo
   if (!project)
     return;
 
+  // A run with cached transforms needs no Babel unless it rewrites an inline snapshot.
+  const babel: typeof import('../transform/babelBundle') = require('../transform/babelBundle');
+  const t = babel.types;
   const patches: string[] = [];
   const files: string[] = [];
   const gitCache = new Map<string, string | null>();
