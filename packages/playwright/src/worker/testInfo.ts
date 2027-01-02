@@ -100,6 +100,9 @@ export class TestInfoImpl implements TestInfo {
   private readonly _requireFile: string;
   readonly _projectInternal: commonConfig.FullProjectInternal;
   readonly _configInternal: FullConfigInternal;
+  // Hooks and fixtures always start under the last active one. Keep only
+  // those candidates so a top-level user step never scans its older siblings.
+  private readonly _activePredefinedSteps: TestStepInternal[] = [];
   private readonly _steps: TestStepInternal[] = [];
   private readonly _stepMap = new Map<string, TestStepInternal>();
   _onDidFinishTestFunctionCallbacks = new Set<() => Promise<void>>();
@@ -274,27 +277,17 @@ export class TestInfoImpl implements TestInfo {
     }
   }
 
-  private _findLastPredefinedStep(steps: TestStepInternal[]): TestStepInternal | undefined {
-    // Find the deepest predefined step that has not finished yet.
-    for (let i = steps.length - 1; i >= 0; i--) {
-      const child = this._findLastPredefinedStep(steps[i].steps);
-      if (child)
-        return child;
-      if ((steps[i].category === 'hook' || steps[i].category === 'fixture') && !steps[i].endWallTime)
-        return steps[i];
-    }
-  }
-
   private _parentStep() {
-    return currentZone().data<TestStepInternal>('stepZone') ?? this._findLastPredefinedStep(this._steps);
+    return currentZone().data<TestStepInternal>('stepZone') ?? this._activePredefinedSteps.at(-1);
   }
 
   _addStep(data: Readonly<TestStepData>, parentStep?: TestStepInternal): TestStepInternal {
     const stepId = nextStepId();
 
-    if (data.category === 'hook' || data.category === 'fixture') {
+    const predefined = data.category === 'hook' || data.category === 'fixture';
+    if (predefined) {
       // Predefined steps form a fixed hierarchy - use the current one as parent.
-      parentStep = this._findLastPredefinedStep(this._steps);
+      parentStep = this._activePredefinedSteps.at(-1);
     } else {
       if (!parentStep)
         parentStep = this._parentStep();
@@ -322,6 +315,11 @@ export class TestInfoImpl implements TestInfo {
           return;
 
         step.endWallTime = Date.now();
+        if (predefined) {
+          // A timeout can finish an outer hook while a nested fixture is still active.
+          const index = this._activePredefinedSteps.lastIndexOf(step);
+          this._activePredefinedSteps.splice(index, 1);
+        }
         if (result.attachments) {
           for (const attachment of result.attachments)
             this._attach(attachment, stepId);
@@ -374,6 +372,8 @@ export class TestInfoImpl implements TestInfo {
     };
     const parentStepList = parentStep ? parentStep.steps : this._steps;
     parentStepList.push(step);
+    if (predefined)
+      this._activePredefinedSteps.push(step);
     this._stepMap.set(stepId, step);
 
     if (!step.group) {
